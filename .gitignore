@@ -1,0 +1,6 @@
+.env
+node_modules
+memory/
+sesiones.log*
+memory/
+sesiones.log*

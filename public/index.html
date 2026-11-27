@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zelia · Hermes</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <button id="btn" type="button">Hablar con Zelia</button>
+    <span id="estado">desconectada · usa audífonos para evitar eco</span>
+    <label class="opt" title="Silencia ruido de fondo constante para que Zelia detecte antes cuándo terminaste de hablar">
+      <input id="gate" type="checkbox" checked> Filtro de ruido
+    </label>
+    <button id="btn-mem" type="button" class="secondary">Memoria</button>
+  </header>
+
+  <div class="workspace">
+    <main id="log"></main>
+
+    <aside id="memory-panel" hidden>
+      <div class="mem-header">
+        <h2>Memoria de Zelia</h2>
+        <button id="btn-mem-close" type="button" class="mini">Cerrar</button>
+      </div>
+      <div id="mem-list" class="mem-list"></div>
+      <form id="mem-form" class="mem-form">
+        <select id="mem-cat">
+          <option value="preferencias">Preferencia</option>
+          <option value="glosario">Glosario</option>
+          <option value="lecciones">Lección</option>
+        </select>
+        <input id="mem-key" type="text" placeholder="Clave corta (opcional)" autocomplete="off">
+        <input id="mem-val" type="text" placeholder="Qué debe recordar Zelia…" required autocomplete="off">
+        <button type="submit">Guardar</button>
+        <div id="mem-msg" class="mem-msg"></div>
+      </form>
+    </aside>
+  </div>
+
+  <form id="f" class="chat-form">
+    <input id="txt" type="text" placeholder="…o escríbele" autocomplete="off">
+    <button type="submit">Enviar</button>
+  </form>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

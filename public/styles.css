@@ -1,0 +1,241 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font: 15px system-ui, -apple-system, sans-serif;
+  margin: 0;
+  background: #0f1115;
+  color: #e6e6e6;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+header {
+  padding: 14px 18px;
+  border-bottom: 1px solid #2a2d35;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+button {
+  background: #7c5cff;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 18px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+button.off {
+  background: #c0392b;
+}
+
+button.secondary {
+  background: #2b2f3a;
+  font-size: 13px;
+  padding: 8px 14px;
+}
+
+button.mini {
+  background: #2b2f3a;
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 6px;
+}
+
+button.mini.danger {
+  background: #5a2323;
+}
+
+#estado {
+  color: #9aa;
+  font-size: 13px;
+  flex: 1;
+}
+
+label.opt {
+  font-size: 13px;
+  color: #9aa;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+  cursor: pointer;
+}
+
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+#log {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#memory-panel {
+  width: 340px;
+  max-width: 90vw;
+  background: #14171f;
+  border-left: 1px solid #2a2d35;
+  display: flex;
+  flex-direction: column;
+}
+
+#memory-panel[hidden] {
+  display: none;
+}
+
+.mem-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid #2a2d35;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.mem-header h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.mem-list {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mem-section h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9aa;
+}
+
+.mem-item {
+  background: #1b1f2a;
+  border: 1px solid #2a2d35;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mem-text {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.mem-meta {
+  font-size: 11px;
+  color: #8b93a6;
+}
+
+.mem-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.mem-empty {
+  color: #8b93a6;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.mem-form {
+  padding: 12px 14px;
+  border-top: 1px solid #2a2d35;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mem-form select,
+.mem-form input {
+  background: #1a1d24;
+  color: #eee;
+  border: 1px solid #2a2d35;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+.mem-msg {
+  font-size: 12px;
+  color: #7ee2a8;
+  min-height: 16px;
+}
+
+.mem-msg.err-txt {
+  color: #ff8b8b;
+}
+
+.tu {
+  align-self: flex-end;
+  background: #2b2f3a;
+  padding: 8px 12px;
+  border-radius: 12px;
+  max-width: 75%;
+}
+
+.zel {
+  align-self: flex-start;
+  background: #3a2f66;
+  padding: 8px 12px;
+  border-radius: 12px;
+  max-width: 75%;
+}
+
+.her {
+  align-self: flex-start;
+  background: #1c2b22;
+  border-left: 3px solid #3ddc84;
+  padding: 8px 12px;
+  border-radius: 6px;
+  max-width: 85%;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.err {
+  align-self: stretch;
+  background: #3a1e1e;
+  border-left: 3px solid #ff6b6b;
+  color: #ffd2d2;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+form.chat-form {
+  display: flex;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid #2a2d35;
+}
+
+form.chat-form input[type="text"] {
+  flex: 1;
+  background: #1a1d24;
+  color: #eee;
+  border: 1px solid #2a2d35;
+  border-radius: 8px;
+  padding: 10px;
+}
