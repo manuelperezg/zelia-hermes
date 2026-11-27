@@ -48,6 +48,15 @@ test("persona.setup(handle): inyecta handle en sessionResumption para reanudar s
   }
 });
 
+test("persona.setup(handle, extraContext, voiceName): permite seleccionar voz válida y cae al default si no es válida", () => {
+  assert.equal(VOZ, process.env.ZELIA_VOZ || "Sulafat");
+  const custom = setup(null, "", "Aoede");
+  assert.equal(custom.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, "Aoede");
+
+  const fallback = setup(null, "", "VozInvalida");
+  assert.equal(fallback.setup.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName, VOZ);
+});
+
 test("persona.setup(): respeta flags de entorno (AFECTIVO, VAD_RAPIDO, RESUMPTION, COMPRESION)", () => {
   const prev = { ...process.env };
   process.env.ZELIA_AFECTIVO = "1";

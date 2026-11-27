@@ -1,4 +1,6 @@
-export const VOZ = process.env.ZELIA_VOZ || "Zephyr";
+// Sulafat (Warm, Female) es la voz más cálida y natural de Gemini Live para la personalidad cercana de Zelia.
+export const VOCES_SUGERIDAS = ["Sulafat", "Aoede", "Vindemiatrix", "Callirrhoe", "Zephyr"];
+export const VOZ = process.env.ZELIA_VOZ || "Sulafat";
 export const MODELO = process.env.ZELIA_MODELO || "gemini-3.8-live";
 
 import { readFileSync } from "node:fs";
@@ -36,8 +38,9 @@ export const DECLARACION = {
   ],
 };
 
-export function setup(resumeHandle = null, extraContext = "") {
+export function setup(resumeHandle = null, extraContext = "", voiceName = null) {
   const systemText = extraContext ? `${PROMPT.trimEnd()}\n\n${extraContext.trim()}\n` : PROMPT;
+  const vozActiva = (voiceName && VOCES_SUGERIDAS.includes(voiceName)) ? voiceName : VOZ;
   const nonBlocking = process.env.ZELIA_TOOL_NON_BLOCKING === "1";
   const tools = [{
     functionDeclarations: DECLARACION.functionDeclarations.map((fn) => (
@@ -51,7 +54,7 @@ export function setup(resumeHandle = null, extraContext = "") {
       generationConfig: {
         responseModalities: ["AUDIO"],
         ...(process.env.ZELIA_AFECTIVO === "1" ? { enableAffectiveDialog: true } : {}),
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZ } } },
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: vozActiva } } },
       },
       systemInstruction: { parts: [{ text: systemText }] },
       tools,

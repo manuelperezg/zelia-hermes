@@ -105,6 +105,7 @@ export function createBridgeServer({
     const urlObj = new URL(req.url || "/ws", `http://127.0.0.1:${actualPort}`);
     const sesionHermes = sanitizarSesion(urlObj.searchParams.get("sesion"), sesionDefault);
     const modo = normalizeMode(urlObj.searchParams.get("modo"));
+    const voz = urlObj.searchParams.get("voz") || null;
     const learnedContext = memoryStore?.formatForPrompt?.() || "";
     const modeContext = getModeInstruction(modo);
     const extraContext = [learnedContext, modeContext].filter(Boolean).join("\n\n");
@@ -116,7 +117,7 @@ export function createBridgeServer({
       modo,
       confirmacionVisual,
       geminiUrl,
-      setupFn: (resumeHandle) => setupFn(resumeHandle, extraContext),
+      setupFn: (resumeHandle) => setupFn(resumeHandle, extraContext, voz),
       modelo,
       maxWsBuffer,
       maxColaCtrl,

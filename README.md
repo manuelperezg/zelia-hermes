@@ -131,7 +131,7 @@ npm start
 | `PORT` | `8787` | Puerto del servidor HTTP/WS. |
 | `ZELIA_HOST` | `127.0.0.1` | Host de escucha (`0.0.0.0` recomendado solo junto con `ZELIA_AUTH_TOKEN`). |
 | `ZELIA_AUTH_TOKEN` | *(vacío)* | Token opcional para proteger `/ws` y `/api/*` (`Bearer`, `x-zelia-token` o `?token=`). |
-| `ZELIA_VOZ` | `Zephyr` | Voz predefinida de Gemini Live. |
+| `ZELIA_VOZ` | `Sulafat` | Voz predefinida de Gemini Live (`Sulafat`, `Aoede`, `Vindemiatrix`, `Callirrhoe`, `Zephyr`). |
 | `ZELIA_MODELO` | `gemini-3.8-live` | Modelo de Gemini Live para conversación en tiempo real. |
 | `ZELIA_HERMES_SESION` | `zelia-voz` | Sesión por defecto de `hermes chat`. |
 | `ZELIA_HERMES_URL` | *(vacío)* | Endpoint HTTP local de Hermes (evita *cold start* del CLI, con *fallback* automático). |

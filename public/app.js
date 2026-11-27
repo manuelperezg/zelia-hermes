@@ -29,6 +29,7 @@ class ChatUI {
     this.btnLabel = document.getElementById("btn-label");
     this.exportMdBtn = document.getElementById("btn-export-md");
     this.modeSelect = document.getElementById("mode-select");
+    this.voiceSelect = document.getElementById("voice-select");
     this.metricsBadge = document.getElementById("metrics-badge");
     this.estado = document.getElementById("estado");
     this.log = document.getElementById("log");
@@ -494,6 +495,8 @@ class BridgeClient {
     const params = new URLSearchParams(location.search);
     const modo = this.ui.modeSelect?.value || "normal";
     if (modo && modo !== "normal") params.set("modo", modo);
+    const voz = this.ui.voiceSelect?.value;
+    if (voz) params.set("voz", voz);
     const qs = params.toString() ? `?${params.toString()}` : "";
     const proto = location.protocol === "https:" ? "wss" : "ws";
     this.ws = new WebSocket(`${proto}://${location.host}/ws${qs}`);
@@ -640,6 +643,12 @@ if (savedMode && ui.modeSelect) ui.modeSelect.value = savedMode;
 ui.modeSelect?.addEventListener("change", () => {
   localStorage.setItem("zelia.mode", ui.modeSelect.value);
   client?.setMode(ui.modeSelect.value);
+});
+
+const savedVoice = localStorage.getItem("zelia.voice");
+if (savedVoice && ui.voiceSelect) ui.voiceSelect.value = savedVoice;
+ui.voiceSelect?.addEventListener("change", () => {
+  localStorage.setItem("zelia.voice", ui.voiceSelect.value);
 });
 
 const memoryPanel = new MemoryPanel();
