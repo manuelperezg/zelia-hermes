@@ -1,6 +1,20 @@
 import { MemoryPanel } from "/memory-panel.js";
 import { VoiceControls } from "/voice-controls.js";
 import { AudioDeviceSelector } from "/audio-devices.js";
+import { PresenceOrb } from "/presence-orb.js";
+
+function computePcm16Rms(arrayBuffer) {
+  const pcm = new Int16Array(arrayBuffer);
+  if (!pcm.length) return 0;
+  let ss = 0;
+  // Muestreo ligero (cada 4 muestras) para 0 impacto en CPU
+  let count = 0;
+  for (let i = 0; i < pcm.length; i += 4) {
+    ss += pcm[i] * pcm[i];
+    count++;
+  }
+  return Math.sqrt(ss / Math.max(count, 1));
+}
 
 const WS_CLOSE_QUOTA_EXCEEDED = 4029;
 const MAX_RETRIES = 5;
@@ -12,6 +26,7 @@ class ChatUI {
     this.onCancelHermes = onCancelHermes;
     this.onConfirmAction = onConfirmAction;
     this.btn = document.getElementById("btn");
+    this.btnLabel = document.getElementById("btn-label");
     this.exportMdBtn = document.getElementById("btn-export-md");
     this.modeSelect = document.getElementById("mode-select");
     this.metricsBadge = document.getElementById("metrics-badge");
@@ -28,12 +43,17 @@ class ChatUI {
   }
 
   setActive(isActive) {
-    this.btn.textContent = isActive ? "Colgar" : "Hablar con Zelia";
-    this.btn.className = isActive ? "off" : "";
+    if (this.btnLabel) {
+      this.btnLabel.textContent = isActive ? "Colgar" : "Hablar con Zelia";
+    } else {
+      this.btn.textContent = isActive ? "Colgar" : "Hablar con Zelia";
+    }
+    this.btn.className = isActive ? "call-btn primary-cta off" : "call-btn primary-cta";
     if (!isActive) this.clearAllHermesTimers();
   }
 
   appendTranscript(key, text, className) {
+    this.onMessageAdded?.();
     let bubble = this.bubbles[key];
     if (!bubble || bubble.dataset.closed) {
       bubble = document.createElement("div");
@@ -356,9 +376,10 @@ class AudioEngine {
 
 /** Controla la sesión WebSocket con el puente local, reconexión y eventos de protocolo. */
 class BridgeClient {
-  constructor(ui, { voiceControls, devices, onMemoryUpdated } = {}) {
+  constructor(ui, { voiceControls, devices, orb, onMemoryUpdated } = {}) {
     this.ui = ui;
     this.voiceControls = voiceControls;
+    this.orb = orb;
     this.onMemoryUpdated = onMemoryUpdated;
     this.active = false;
     this.retries = 0;
@@ -371,7 +392,10 @@ class BridgeClient {
       devices,
       getAudioConfig: () => this.voiceControls.getAudioConfig(),
       onCaptureChunk: (buf) => this.#sendAudio(buf),
-      onLevel: (rms, gated) => this.voiceControls.updateMeter(rms, gated),
+      onLevel: (rms, gated) => {
+        this.voiceControls.updateMeter(rms, gated);
+        this.orb?.setInputLevel(rms, gated);
+      },
     });
   }
 
@@ -380,6 +404,7 @@ class BridgeClient {
     this.retries = 0;
     this.ui.setActive(true);
     this.voiceControls.setSessionActive(true);
+    this.orb?.setState("connecting");
     await this.audio.start();
     this.#connect();
     this.#startMetricsPolling();
@@ -396,6 +421,7 @@ class BridgeClient {
     this.audio.stop();
     this.ui.setActive(false);
     this.voiceControls.setSessionActive(false);
+    this.orb?.setState("idle");
   }
 
   async applySpeaker() {
@@ -447,10 +473,14 @@ class BridgeClient {
 
   applyAudioConfig(cfg) {
     this.audio.applyConfig(cfg);
+    if (this.active && this.orb && this.orb.state !== "speaking" && this.orb.state !== "thinking") {
+      this.orb.setState(cfg.muted ? "muted" : "listening");
+    }
   }
 
   silence() {
     this.audio.silence();
+    if (this.active) this.orb?.setState("listening");
   }
 
   #sendAudio(arrayBuffer) {
@@ -498,6 +528,8 @@ class BridgeClient {
     if (ev.data instanceof ArrayBuffer) {
       clearTimeout(this.vadTimer);
       if (!this.isSilentMode()) {
+        const outRms = computePcm16Rms(ev.data);
+        this.orb?.setOutputLevel(outRms);
         this.audio.playPcmBuffer(ev.data);
       }
       return;
@@ -516,19 +548,26 @@ class BridgeClient {
       case "listo":
         this.retries = 0;
         this.ui.setStatus(`escuchando · ${msg.modelo}${msg.reanudada ? " (sesión reanudada)" : ""}`);
+        this.orb?.setState(this.voiceControls.getAudioConfig().muted ? "muted" : "listening");
         break;
       case "estado":
+        this.ui.setStatus(msg.msg);
+        this.orb?.setState("connecting", msg.msg);
+        break;
       case "error":
       case "cerrado":
         this.ui.setStatus(msg.msg);
+        this.orb?.setState("error", msg.msg);
         break;
       case "cuota":
         this.ui.appendError(msg.msg, msg.detalle);
         this.stop();
         this.ui.setStatus(msg.msg);
+        this.orb?.setState("error", "Cuota de Gemini Live excedida");
         break;
       case "interrumpido":
         this.audio.silence();
+        this.orb?.setState("listening");
         break;
       case "tu":
         this.ui.appendTranscript("tu", msg.txt, "tu");
@@ -538,12 +577,21 @@ class BridgeClient {
         break;
       case "turno":
         this.ui.closeOpenBubbles();
+        if (this.active) {
+          this.orb?.setState(this.voiceControls.getAudioConfig().muted ? "muted" : "listening");
+        }
         break;
       case "hermes":
         this.ui.updateHermes(msg);
+        if (msg.estado === "trabajando") {
+          this.orb?.setState("thinking", "Consultando a Hermes…");
+        } else if (this.active) {
+          this.orb?.setState("listening");
+        }
         break;
       case "confirmar_accion":
         this.ui.showConfirmation(msg);
+        this.orb?.setState("thinking", "Esperando tu confirmación…");
         break;
       case "memoria_actualizada":
         this.onMemoryUpdated?.();
@@ -567,16 +615,33 @@ class BridgeClient {
 
 // --- Bootstrap ---
 let client;
+const toggleCall = () => {
+  if (client.active) {
+    client.stop();
+    ui.setStatus("desconectada");
+  } else {
+    client.start().catch((err) => {
+      client.stop();
+      ui.setStatus(`error: ${err.message}`);
+      orb.setState("error", err.message);
+    });
+  }
+};
+
+const orb = new PresenceOrb({ onToggleCall: toggleCall });
 const ui = new ChatUI({
   onCancelHermes: (id) => client?.cancelHermes(id),
   onConfirmAction: (id, aprobado) => client?.respondConfirmation(id, aprobado),
 });
+ui.onMessageAdded = () => orb.setCompact(true);
+
 const savedMode = localStorage.getItem("zelia.mode");
 if (savedMode && ui.modeSelect) ui.modeSelect.value = savedMode;
 ui.modeSelect?.addEventListener("change", () => {
   localStorage.setItem("zelia.mode", ui.modeSelect.value);
   client?.setMode(ui.modeSelect.value);
 });
+
 const memoryPanel = new MemoryPanel();
 const devices = new AudioDeviceSelector({
   onSpeakerChange: () => client?.applySpeaker(),
@@ -588,9 +653,42 @@ const voiceControls = new VoiceControls({
 client = new BridgeClient(ui, {
   voiceControls,
   devices,
+  orb,
   onMemoryUpdated: () => {
     if (!memoryPanel.panel.hidden) memoryPanel.refresh();
   },
+});
+
+const audioDrawer = document.getElementById("audio-drawer");
+const audioSettingsBtn = document.getElementById("btn-audio-settings");
+audioSettingsBtn?.addEventListener("click", () => {
+  const willOpen = audioDrawer.hidden;
+  audioDrawer.hidden = !willOpen;
+  audioSettingsBtn.classList.toggle("active-toggle", willOpen);
+});
+
+document.querySelectorAll("#quick-chips .chip").forEach((chip) => {
+  chip.addEventListener("click", async () => {
+    const promptText = chip.dataset.prompt;
+    if (!promptText) return;
+    if (!client.active) {
+      try {
+        await client.start();
+      } catch (err) {
+        client.stop();
+        ui.setStatus(`error: ${err.message}`);
+        return;
+      }
+    }
+    const trySend = () => {
+      if (client.ws?.readyState === WebSocket.OPEN) {
+        client.sendText(promptText);
+      } else if (client.active) {
+        setTimeout(trySend, 150);
+      }
+    };
+    trySend();
+  });
 });
 
 ui.exportMdBtn?.addEventListener("click", async () => {
@@ -605,17 +703,7 @@ ui.exportMdBtn?.addEventListener("click", async () => {
   }
 });
 
-ui.btn.addEventListener("click", () => {
-  if (client.active) {
-    client.stop();
-    ui.setStatus("desconectada");
-  } else {
-    client.start().catch((err) => {
-      client.stop();
-      ui.setStatus(`error: ${err.message}`);
-    });
-  }
-});
+ui.btn.addEventListener("click", toggleCall);
 
 ui.form.addEventListener("submit", (ev) => {
   ev.preventDefault();

@@ -742,8 +742,8 @@ test("bridge: protege /api/* y /ws con authToken opcional y sirve activos PWA", 
   const port = await bridge.start();
 
   try {
-    // 1. Activos PWA disponibles
-    for (const p of ["/manifest.json", "/icon.svg", "/sw.js"]) {
+    // 1. Activos PWA y PresenceOrb disponibles
+    for (const p of ["/manifest.json", "/icon.svg", "/sw.js", "/presence-orb.js"]) {
       const res = await fetch(`http://127.0.0.1:${port}${p}`);
       assert.equal(res.status, 200, `${p} debe responder 200`);
     }

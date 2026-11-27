@@ -3,26 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#7c5cff">
-  <title>Zelia · Hermes</title>
+  <meta name="theme-color" content="#0b0d14">
+  <title>Zelia · Asistente Personal</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header>
-    <button id="btn" type="button">Hablar con Zelia</button>
-    <span id="estado">desconectada · usa audífonos para evitar eco</span>
-    <button id="btn-export-md" type="button" class="secondary" title="Copiar conversación actual en Markdown">Copiar MD</button>
-    <button id="btn-mem" type="button" class="secondary">Memoria</button>
+  <header class="topbar">
+    <div class="brand">
+      <span id="status-dot" class="status-dot" data-state="idle"></span>
+      <div class="brand-text">
+        <strong>Zelia</strong>
+        <span id="estado">desconectada · usa audífonos para evitar eco</span>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <select id="mode-select" class="pill-select" title="Modo de conversación de Zelia">
+        <option value="normal">Normal</option>
+        <option value="incidente">Incidente</option>
+        <option value="arquitectura">Arquitectura</option>
+        <option value="silencioso">Silencioso</option>
+      </select>
+      <button id="btn-audio-settings" type="button" class="ghost-btn" title="Ajustes de audio, micrófono y métricas">Audio</button>
+      <button id="btn-export-md" type="button" class="ghost-btn" title="Copiar conversación actual en Markdown">Copiar MD</button>
+      <button id="btn-mem" type="button" class="ghost-btn" title="Ver y editar la memoria de Zelia">Memoria</button>
+    </div>
   </header>
 
-  <div class="voice-bar">
-    <button id="btn-mute" type="button" class="mini" disabled title="Silenciar micrófono sin colgar (tecla M)">Mute (M)</button>
-    <button id="btn-silence" type="button" class="mini" disabled title="Callar respuesta de Zelia al instante (tecla Esc)">Callar (Esc)</button>
-
+  <div id="audio-drawer" class="voice-bar" hidden>
     <label class="opt" title="Mantén presionada la barra espaciadora para hablar">
-      <input id="ptt" type="checkbox"> Push-to-Talk
+      <input id="ptt" type="checkbox"> Push-to-Talk (Espacio)
     </label>
 
     <label class="opt" title="Silencia ruido de fondo constante para que Zelia detecte antes cuándo terminaste de hablar">
@@ -33,13 +45,6 @@
       Umbral <input id="gate-threshold" type="range" min="40" max="500" step="10" value="140">
       <span id="gate-val">140</span>
     </label>
-
-    <select id="mode-select" class="device-select" title="Modo de conversación de Zelia">
-      <option value="normal">Modo: Normal</option>
-      <option value="incidente">Modo: Incidente</option>
-      <option value="arquitectura">Modo: Arquitectura</option>
-      <option value="silencioso">Modo: Silencioso</option>
-    </select>
 
     <select id="mic-select" class="device-select" title="Seleccionar micrófono"></select>
     <select id="spk-select" class="device-select" title="Seleccionar salida de audio"></select>
@@ -52,7 +57,48 @@
   </div>
 
   <div class="workspace">
-    <main id="log"></main>
+    <div class="assistant-shell">
+      <section id="presence-stage" class="presence-stage" data-state="idle">
+        <button id="zelia-orb" type="button" class="orb-button" aria-label="Iniciar o terminar conversación con Zelia">
+          <span class="orb-halo"></span>
+          <span id="orb-ring" class="orb-ring"></span>
+          <span id="orb-core" class="orb-core"></span>
+        </button>
+
+        <div class="presence-copy">
+          <h1 id="presence-greeting">Hola, Pepe</h1>
+          <p id="presence-subtitle">Lista para platicar</p>
+        </div>
+
+        <div id="quick-chips" class="quick-chips">
+          <button type="button" class="chip" data-prompt="¿Qué pendientes o temas abiertos tenemos?">¿Qué pendientes tengo?</button>
+          <button type="button" class="chip" data-prompt="Revisa si hay alertas activas en producción">Alertas en producción</button>
+          <button type="button" class="chip" data-prompt="¿Qué recuerdas de mí y mis preferencias?">¿Qué recuerdas de mí?</button>
+        </div>
+      </section>
+
+      <main id="log" class="chat-stream"></main>
+
+      <div class="dock-wrap">
+        <div class="voice-cta-row">
+          <button id="btn-mute" type="button" class="dock-btn" disabled title="Silenciar micrófono sin colgar (tecla M)">Mute (M)</button>
+
+          <button id="btn" type="button" class="call-btn primary-cta" aria-label="Hablar con Zelia">
+            <svg class="cta-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/>
+            </svg>
+            <span id="btn-label">Hablar con Zelia</span>
+          </button>
+
+          <button id="btn-silence" type="button" class="dock-btn" disabled title="Callar respuesta de Zelia al instante (tecla Esc)">Callar (Esc)</button>
+        </div>
+
+        <form id="f" class="chat-form">
+          <input id="txt" type="text" placeholder="…o escríbele a Zelia" autocomplete="off">
+          <button type="submit" class="send-btn">Enviar</button>
+        </form>
+      </div>
+    </div>
 
     <aside id="memory-panel" hidden>
       <div class="mem-header">
@@ -78,11 +124,6 @@
       </form>
     </aside>
   </div>
-
-  <form id="f" class="chat-form">
-    <input id="txt" type="text" placeholder="…o escríbele" autocomplete="off">
-    <button type="submit">Enviar</button>
-  </form>
 
   <script type="module" src="/app.js"></script>
 </body>

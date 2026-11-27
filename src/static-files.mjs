@@ -9,6 +9,7 @@ const ROUTES = {
   "/memory-panel.js": { file: "memory-panel.js", type: "text/javascript; charset=utf-8" },
   "/voice-controls.js": { file: "voice-controls.js", type: "text/javascript; charset=utf-8" },
   "/audio-devices.js": { file: "audio-devices.js", type: "text/javascript; charset=utf-8" },
+  "/presence-orb.js": { file: "presence-orb.js", type: "text/javascript; charset=utf-8" },
   "/worklet.js": { file: "worklet.js", type: "text/javascript; charset=utf-8" },
   "/player-worklet.js": { file: "player-worklet.js", type: "text/javascript; charset=utf-8" },
   "/manifest.json": { file: "manifest.json", type: "application/manifest+json; charset=utf-8" },
