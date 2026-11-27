@@ -21,13 +21,13 @@ export const DECLARACION = {
     {
       name: "zelia_memory",
       description:
-        "Gestiona la memoria aprendida de Zelia al instante cuando Pepe pide recordar una preferencia/glosario/lección, olvidar algo o preguntar qué recuerdas de él. Nunca guardes secretos ni datos de clientes.",
+        "Gestiona la memoria aprendida de Zelia al instante cuando Pepe pide recordar una preferencia/glosario/lección, olvidar algo, listar recuerdos o buscar en el historial de sesiones pasadas. Nunca guardes secretos ni datos de clientes.",
       parameters: {
         type: "OBJECT",
         properties: {
-          accion: { type: "STRING", description: "Acción a realizar: 'recordar', 'olvidar' o 'listar'." },
+          accion: { type: "STRING", description: "Acción a realizar: 'recordar', 'olvidar', 'listar' o 'buscar'." },
           categoria: { type: "STRING", description: "Categoría: 'preferencias', 'glosario' o 'lecciones'." },
-          clave: { type: "STRING", description: "Identificador corto o palabra clave del recuerdo." },
+          clave: { type: "STRING", description: "Identificador corto, palabra clave o consulta de búsqueda." },
           valor: { type: "STRING", description: "Texto breve y claro a recordar (requerido para 'recordar')." },
         },
         required: ["accion"],
@@ -38,6 +38,13 @@ export const DECLARACION = {
 
 export function setup(resumeHandle = null, extraContext = "") {
   const systemText = extraContext ? `${PROMPT.trimEnd()}\n\n${extraContext.trim()}\n` : PROMPT;
+  const nonBlocking = process.env.ZELIA_TOOL_NON_BLOCKING === "1";
+  const tools = [{
+    functionDeclarations: DECLARACION.functionDeclarations.map((fn) => (
+      nonBlocking && fn.name === "hermes_ask" ? { ...fn, behavior: "NON_BLOCKING" } : fn
+    )),
+  }];
+
   return {
     setup: {
       model: `models/${MODELO}`,
@@ -47,7 +54,7 @@ export function setup(resumeHandle = null, extraContext = "") {
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZ } } },
       },
       systemInstruction: { parts: [{ text: systemText }] },
-      tools: [DECLARACION],
+      tools,
       ...(process.env.ZELIA_VAD_RAPIDO === "0" ? {} : {
         realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: "START_SENSITIVITY_HIGH", endOfSpeechSensitivity: "END_SENSITIVITY_HIGH", prefixPaddingMs: 120, silenceDurationMs: 450 } },
       }),

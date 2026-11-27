@@ -27,8 +27,10 @@ export function loadConfig(baseDir) {
   return {
     apiKey,
     port: Number(process.env.PORT || 8787),
-    host: "127.0.0.1",
+    host: process.env.ZELIA_HOST || "127.0.0.1",
+    authToken: process.env.ZELIA_AUTH_TOKEN || "",
     sesionDefault: process.env.ZELIA_HERMES_SESION || "zelia-voz",
+    hermesUrl: process.env.ZELIA_HERMES_URL || "",
     hermesTimeoutMs: Number(process.env.HERMES_TIMEOUT_MS || 180000),
     maxClientes: Number(process.env.ZELIA_MAX_CLIENTES || 10),
     maxHermesConcurrentes: Number(process.env.ZELIA_MAX_HERMES || 2),

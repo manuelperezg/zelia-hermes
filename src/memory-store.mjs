@@ -46,9 +46,30 @@ export function createMemoryStore(memoryDir, {
 } = {}) {
   const profilePath = path.join(memoryDir, "profile.json");
   const episodesPath = path.join(memoryDir, "episodes.json");
+  const archivePath = path.join(memoryDir, "archive.jsonl");
 
   let profile = readJsonSafe(profilePath, { preferencias: [], glosario: [], lecciones: [] });
   let episodes = readJsonSafe(episodesPath, []);
+
+  function appendToArchive(evicted) {
+    if (!evicted.length) return;
+    fs.mkdirSync(memoryDir, { recursive: true });
+    const lines = evicted.map((ep) => JSON.stringify(ep)).join("\n") + "\n";
+    fs.appendFileSync(archivePath, lines, "utf8");
+  }
+
+  function readArchive() {
+    try {
+      if (!fs.existsSync(archivePath)) return [];
+      return fs.readFileSync(archivePath, "utf8")
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((line) => { try { return JSON.parse(line); } catch { return null; } })
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
 
   function applyDecayAndPrune(list, maxItems, now) {
     const decayed = [];
@@ -103,7 +124,14 @@ export function createMemoryStore(memoryDir, {
     if (learnings.episodio) {
       const resumen = sanitizarTextoMemoria(learnings.episodio, 260);
       if (resumen) {
-        episodes = [...episodes, { fecha: new Date(now).toISOString().slice(0, 10), resumen }].slice(-maxEpisodios);
+        const all = [...episodes, { fecha: new Date(now).toISOString().slice(0, 10), resumen }];
+        if (all.length > maxEpisodios) {
+          const evicted = all.slice(0, all.length - maxEpisodios);
+          appendToArchive(evicted);
+          episodes = all.slice(-maxEpisodios);
+        } else {
+          episodes = all;
+        }
       } else {
         stats.rechazados++;
       }
@@ -195,11 +223,75 @@ export function createMemoryStore(memoryDir, {
     return { ok: true };
   }
 
+  function importSnapshot(data = {}, { replace = false } = {}, now = Date.now()) {
+    const stats = { aceptados: 0, rechazados: 0 };
+    const srcProfile = data?.profile || {};
+    const baseProfile = replace ? { preferencias: [], glosario: [], lecciones: [] } : profile;
+
+    profile = {
+      preferencias: mergeCategory(baseProfile.preferencias, srcProfile.preferencias, maxPreferencias, now, stats),
+      glosario: mergeCategory(baseProfile.glosario, srcProfile.glosario, maxGlosario, now, stats),
+      lecciones: mergeCategory(baseProfile.lecciones, srcProfile.lecciones, maxLecciones, now, stats),
+    };
+
+    const nextEpisodes = replace ? [] : [...episodes];
+    for (const rawEp of data?.episodes || []) {
+      const resumen = sanitizarTextoMemoria(rawEp?.resumen, 260);
+      if (!resumen) {
+        stats.rechazados++;
+        continue;
+      }
+      const fecha = typeof rawEp?.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawEp.fecha)
+        ? rawEp.fecha
+        : new Date(now).toISOString().slice(0, 10);
+      nextEpisodes.push({ fecha, resumen });
+    }
+    episodes = nextEpisodes.slice(-maxEpisodios);
+
+    writeJsonAtomic(profilePath, profile);
+    writeJsonAtomic(episodesPath, episodes);
+    return stats;
+  }
+
+  function searchHistory(query, { limit = 5 } = {}) {
+    const terms = String(query || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+    if (!terms.length) return [];
+
+    const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const score = (text) => terms.reduce((acc, t) => acc + (norm(text).includes(t) ? 1 : 0), 0);
+
+    const candidates = [];
+    for (const cat of ["preferencias", "glosario", "lecciones"]) {
+      for (const item of profile[cat]) {
+        const s = score(`${item.clave} ${item.valor}`);
+        if (s > 0) candidates.push({ origen: cat, texto: item.valor, score: s + 0.5 });
+      }
+    }
+    for (const ep of episodes) {
+      const s = score(ep.resumen);
+      if (s > 0) candidates.push({ origen: "episodio", fecha: ep.fecha, texto: ep.resumen, score: s + 0.2 });
+    }
+    for (const ep of readArchive()) {
+      const s = score(ep.resumen);
+      if (s > 0) candidates.push({ origen: "archivo", fecha: ep.fecha, texto: ep.resumen, score: s });
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+    return candidates.slice(0, limit);
+  }
+
   return {
     mergeLearnings,
     rememberItem,
     forgetItem,
     deleteEpisode,
+    importSnapshot,
+    searchHistory,
     formatForPrompt,
     getProfile: () => structuredClone(profile),
     getEpisodes: () => structuredClone(episodes),

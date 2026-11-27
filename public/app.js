@@ -1,19 +1,26 @@
 import { MemoryPanel } from "/memory-panel.js";
+import { VoiceControls } from "/voice-controls.js";
+import { AudioDeviceSelector } from "/audio-devices.js";
 
 const WS_CLOSE_QUOTA_EXCEEDED = 4029;
 const MAX_RETRIES = 5;
 const MAX_WS_BUFFER = 65536;
 
-/** Maneja el DOM de conversación, estado y alertas. */
+/** Maneja el DOM de conversación, tarjetas activas de Hermes y alertas. */
 class ChatUI {
-  constructor() {
+  constructor({ onCancelHermes, onConfirmAction } = {}) {
+    this.onCancelHermes = onCancelHermes;
+    this.onConfirmAction = onConfirmAction;
     this.btn = document.getElementById("btn");
+    this.exportMdBtn = document.getElementById("btn-export-md");
+    this.modeSelect = document.getElementById("mode-select");
+    this.metricsBadge = document.getElementById("metrics-badge");
     this.estado = document.getElementById("estado");
-    this.gate = document.getElementById("gate");
     this.log = document.getElementById("log");
     this.form = document.getElementById("f");
     this.input = document.getElementById("txt");
     this.bubbles = {};
+    this.hermesCards = new Map(); // id -> { el, body, timerEl, cancelBtn, interval, t0 }
   }
 
   setStatus(text) {
@@ -23,6 +30,7 @@ class ChatUI {
   setActive(isActive) {
     this.btn.textContent = isActive ? "Colgar" : "Hablar con Zelia";
     this.btn.className = isActive ? "off" : "";
+    if (!isActive) this.clearAllHermesTimers();
   }
 
   appendTranscript(key, text, className) {
@@ -43,14 +51,83 @@ class ChatUI {
     }
   }
 
-  appendHermes(estado, text, ms) {
-    const el = document.createElement("div");
-    el.className = "her";
+  updateHermes({ id, estado, txt, ms }) {
+    const cardKey = id || `h-${Date.now()}`;
+
+    if (estado === "trabajando") {
+      const el = document.createElement("div");
+      el.className = "her";
+
+      const head = document.createElement("div");
+      head.className = "her-head";
+
+      const title = document.createElement("span");
+      title.textContent = "⚙ Hermes consultando…";
+
+      const timerEl = document.createElement("span");
+      timerEl.className = "her-timer";
+      timerEl.textContent = "0.0s";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "mini danger";
+      cancelBtn.textContent = "Cancelar";
+      cancelBtn.onclick = () => {
+        cancelBtn.disabled = true;
+        this.onCancelHermes?.(id);
+      };
+
+      head.append(title, timerEl, cancelBtn);
+
+      const body = document.createElement("div");
+      body.textContent = txt || "";
+
+      el.append(head, body);
+      this.log.append(el);
+      this.scrollToBottom();
+      this.closeOpenBubbles();
+
+      const t0 = Date.now();
+      const interval = setInterval(() => {
+        timerEl.textContent = `${((Date.now() - t0) / 1000).toFixed(1)}s`;
+      }, 200);
+
+      this.hermesCards.set(cardKey, { el, title, body, timerEl, cancelBtn, interval });
+      return;
+    }
+
+    const existing = this.hermesCards.get(cardKey);
     const dur = ms ? ` (${(ms / 1000).toFixed(1)}s)` : "";
-    el.textContent = (estado === "trabajando" ? "⚙ Hermes: " : `✔ Hermes${dur}:\n`) + text;
-    this.log.append(el);
+
+    if (existing) {
+      clearInterval(existing.interval);
+      existing.cancelBtn.remove();
+      existing.timerEl.remove();
+      if (estado === "cancelado") {
+        existing.el.classList.add("cancelled");
+        existing.title.textContent = `✖ Hermes cancelado${dur}`;
+      } else {
+        existing.title.textContent = `✔ Hermes${dur}`;
+      }
+      existing.body.textContent = txt || "";
+      this.hermesCards.delete(cardKey);
+    } else {
+      const el = document.createElement("div");
+      el.className = estado === "cancelado" ? "her cancelled" : "her";
+      el.textContent = (estado === "cancelado" ? `✖ Hermes cancelado${dur}:\n` : `✔ Hermes${dur}:\n`) + (txt || "");
+      this.log.append(el);
+    }
+
     this.scrollToBottom();
     this.closeOpenBubbles();
+  }
+
+  clearAllHermesTimers() {
+    for (const card of this.hermesCards.values()) {
+      clearInterval(card.interval);
+      card.cancelBtn?.remove();
+    }
+    this.hermesCards.clear();
   }
 
   appendError(msg, detalle) {
@@ -61,16 +138,76 @@ class ChatUI {
     this.scrollToBottom();
   }
 
+  showConfirmation({ id, peticion }) {
+    const card = document.createElement("div");
+    card.className = "confirm-card";
+
+    const title = document.createElement("div");
+    title.textContent = `⚠ Confirmar acción sensible en Hermes:\n${peticion}`;
+
+    const actions = document.createElement("div");
+    actions.className = "confirm-actions";
+
+    const approveBtn = document.createElement("button");
+    approveBtn.type = "button";
+    approveBtn.className = "mini approve";
+    approveBtn.textContent = "Aprobar";
+
+    const rejectBtn = document.createElement("button");
+    rejectBtn.type = "button";
+    rejectBtn.className = "mini danger";
+    rejectBtn.textContent = "Cancelar";
+
+    const resolveUi = (aprobado) => {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      actions.textContent = aprobado ? "✔ Aprobada por Pepe" : "✖ Cancelada por Pepe";
+      this.onConfirmAction?.(id, aprobado);
+    };
+
+    approveBtn.onclick = () => resolveUi(true);
+    rejectBtn.onclick = () => resolveUi(false);
+
+    actions.append(approveBtn, rejectBtn);
+    card.append(title, actions);
+    this.log.append(card);
+    this.scrollToBottom();
+  }
+
   scrollToBottom() {
     this.log.scrollTop = this.log.scrollHeight;
+  }
+
+  setMetrics(m) {
+    if (!this.metricsBadge || !m) return;
+    const parts = [];
+    if (m.ttfa?.avgMs != null) parts.push(`TTFA ${m.ttfa.avgMs}ms`);
+    if (m.hermes?.avgMs != null) parts.push(`Hermes ${(m.hermes.avgMs / 1000).toFixed(1)}s`);
+    if (m.audioDrops > 0) parts.push(`Drops ${m.audioDrops}`);
+    if (m.reconnects > 0) parts.push(`Reconn ${m.reconnects}`);
+    this.metricsBadge.textContent = parts.join(" · ");
+  }
+
+  exportMarkdown() {
+    const lines = [`# Sesión Zelia (${new Date().toLocaleString()})`, ""];
+    for (const node of this.log.children) {
+      const txt = node.textContent.trim();
+      if (!txt) continue;
+      if (node.classList.contains("tu")) lines.push(`**Pepe:** ${txt}`, "");
+      else if (node.classList.contains("zel")) lines.push(`**Zelia:** ${txt}`, "");
+      else if (node.classList.contains("her")) lines.push(`> ${txt.replace(/\n/g, "\n> ")}`, "");
+    }
+    return lines.join("\n");
   }
 }
 
 /** Captura micrófono a 16 kHz (PCM16) y reproduce salida de Zelia a 24 kHz con corte instantáneo. */
 class AudioEngine {
-  constructor({ onCaptureChunk, getGateEnabled }) {
+  constructor({ onCaptureChunk, onLevel, getAudioConfig, devices }) {
     this.onCaptureChunk = onCaptureChunk;
-    this.getGateEnabled = getGateEnabled;
+    this.onLevel = onLevel;
+    this.getAudioConfig = getAudioConfig;
+    this.devices = devices;
     this.stream = null;
     this.captureCtx = null;
     this.captureNode = null;
@@ -83,25 +220,33 @@ class AudioEngine {
   async start() {
     if (this.captureCtx && this.playCtx) return;
 
+    const micId = this.devices?.getSelectedMicId();
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
+        ...(micId ? { deviceId: { ideal: micId } } : {}),
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
         channelCount: 1,
       },
     });
+    this.devices?.refresh();
 
     this.captureCtx = new AudioContext({ sampleRate: 16000 });
     this.playCtx = new AudioContext({ sampleRate: 24000 });
+    await this.devices?.applySpeaker(this.playCtx);
 
     await this.#setupCapture();
     await this.#setupPlayback();
   }
 
-  setGate(enabled) {
+  async applySpeaker() {
+    await this.devices?.applySpeaker(this.playCtx);
+  }
+
+  applyConfig(cfg) {
     if (this.captureNode?.port) {
-      this.captureNode.port.postMessage({ gate: enabled });
+      this.captureNode.port.postMessage(cfg);
     }
   }
 
@@ -142,23 +287,32 @@ class AudioEngine {
     try {
       await this.captureCtx.audioWorklet.addModule("/worklet.js");
       this.captureNode = new AudioWorkletNode(this.captureCtx, "p");
-      this.captureNode.port.postMessage({ gate: this.getGateEnabled() });
+      this.captureNode.port.postMessage(this.getAudioConfig());
       source.connect(this.captureNode);
-      this.captureNode.port.onmessage = (ev) => this.onCaptureChunk(ev.data);
+      this.captureNode.port.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+          this.onCaptureChunk(ev.data);
+        } else if (ev.data?.t === "level") {
+          this.onLevel?.(ev.data.rms, ev.data.gated);
+        }
+      };
     } catch {
       let acc = [];
       this.captureNode = this.captureCtx.createScriptProcessor(512, 1, 1);
       source.connect(this.captureNode);
       this.captureNode.connect(this.captureCtx.destination);
       this.captureNode.onaudioprocess = (ev) => {
+        const cfg = this.getAudioConfig();
         acc.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
         const total = acc.reduce((sum, arr) => sum + arr.length, 0);
         if (total >= 480) {
           const pcm = new Int16Array(total);
-          let offset = 0;
-          for (const chunk of acc) {
-            for (let i = 0; i < chunk.length; i++) {
-              pcm[offset++] = Math.max(-1, Math.min(1, chunk[i])) * 32767;
+          if (!cfg.muted) {
+            let offset = 0;
+            for (const chunk of acc) {
+              for (let i = 0; i < chunk.length; i++) {
+                pcm[offset++] = Math.max(-1, Math.min(1, chunk[i])) * 32767;
+              }
             }
           }
           acc = [];
@@ -202,18 +356,22 @@ class AudioEngine {
 
 /** Controla la sesión WebSocket con el puente local, reconexión y eventos de protocolo. */
 class BridgeClient {
-  constructor(ui, { onMemoryUpdated } = {}) {
+  constructor(ui, { voiceControls, devices, onMemoryUpdated } = {}) {
     this.ui = ui;
+    this.voiceControls = voiceControls;
     this.onMemoryUpdated = onMemoryUpdated;
     this.active = false;
     this.retries = 0;
     this.ws = null;
     this.vadTimer = null;
     this.reconnectTimer = null;
+    this.metricsTimer = null;
 
     this.audio = new AudioEngine({
-      getGateEnabled: () => this.ui.gate.checked,
+      devices,
+      getAudioConfig: () => this.voiceControls.getAudioConfig(),
       onCaptureChunk: (buf) => this.#sendAudio(buf),
+      onLevel: (rms, gated) => this.voiceControls.updateMeter(rms, gated),
     });
   }
 
@@ -221,18 +379,41 @@ class BridgeClient {
     this.active = true;
     this.retries = 0;
     this.ui.setActive(true);
+    this.voiceControls.setSessionActive(true);
     await this.audio.start();
     this.#connect();
+    this.#startMetricsPolling();
   }
 
   stop() {
     this.active = false;
     clearTimeout(this.vadTimer);
     clearTimeout(this.reconnectTimer);
+    clearInterval(this.metricsTimer);
+    this.metricsTimer = null;
     try { this.ws?.close(); } catch {}
     this.ws = null;
     this.audio.stop();
     this.ui.setActive(false);
+    this.voiceControls.setSessionActive(false);
+  }
+
+  async applySpeaker() {
+    await this.audio.applySpeaker();
+  }
+
+  #startMetricsPolling() {
+    clearInterval(this.metricsTimer);
+    const token = new URLSearchParams(location.search).get("token");
+    const headers = token ? { authorization: `Bearer ${token}` } : {};
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/metrics", { headers });
+        if (res.ok) this.ui.setMetrics(await res.json());
+      } catch {}
+    };
+    poll();
+    this.metricsTimer = setInterval(poll, 5000);
   }
 
   sendText(text) {
@@ -241,8 +422,35 @@ class BridgeClient {
     this.ui.appendTranscript(`tu-${Date.now()}`, text, "tu");
   }
 
-  setGate(enabled) {
-    this.audio.setGate(enabled);
+  cancelHermes(id) {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ t: "cancelar_hermes", id }));
+    }
+  }
+
+  respondConfirmation(id, aprobado) {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ t: "respuesta_confirmacion", id, aprobado }));
+    }
+  }
+
+  setMode(modo) {
+    if (modo === "silencioso") this.audio.silence();
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ t: "modo", modo }));
+    }
+  }
+
+  isSilentMode() {
+    return this.ui.modeSelect?.value === "silencioso";
+  }
+
+  applyAudioConfig(cfg) {
+    this.audio.applyConfig(cfg);
+  }
+
+  silence() {
+    this.audio.silence();
   }
 
   #sendAudio(arrayBuffer) {
@@ -253,8 +461,12 @@ class BridgeClient {
 
   #connect() {
     if (!this.active) return;
-    const qs = location.search || "";
-    this.ws = new WebSocket(`ws://${location.host}/ws${qs}`);
+    const params = new URLSearchParams(location.search);
+    const modo = this.ui.modeSelect?.value || "normal";
+    if (modo && modo !== "normal") params.set("modo", modo);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    this.ws = new WebSocket(`${proto}://${location.host}/ws${qs}`);
     this.ws.binaryType = "arraybuffer";
 
     this.ws.onopen = () => this.ui.setStatus("conectando con Gemini…");
@@ -285,7 +497,9 @@ class BridgeClient {
   #onMessage(ev) {
     if (ev.data instanceof ArrayBuffer) {
       clearTimeout(this.vadTimer);
-      this.audio.playPcmBuffer(ev.data);
+      if (!this.isSilentMode()) {
+        this.audio.playPcmBuffer(ev.data);
+      }
       return;
     }
 
@@ -326,7 +540,10 @@ class BridgeClient {
         this.ui.closeOpenBubbles();
         break;
       case "hermes":
-        this.ui.appendHermes(msg.estado, msg.txt, msg.ms);
+        this.ui.updateHermes(msg);
+        break;
+      case "confirmar_accion":
+        this.ui.showConfirmation(msg);
         break;
       case "memoria_actualizada":
         this.onMemoryUpdated?.();
@@ -349,15 +566,45 @@ class BridgeClient {
 }
 
 // --- Bootstrap ---
-const ui = new ChatUI();
+let client;
+const ui = new ChatUI({
+  onCancelHermes: (id) => client?.cancelHermes(id),
+  onConfirmAction: (id, aprobado) => client?.respondConfirmation(id, aprobado),
+});
+const savedMode = localStorage.getItem("zelia.mode");
+if (savedMode && ui.modeSelect) ui.modeSelect.value = savedMode;
+ui.modeSelect?.addEventListener("change", () => {
+  localStorage.setItem("zelia.mode", ui.modeSelect.value);
+  client?.setMode(ui.modeSelect.value);
+});
 const memoryPanel = new MemoryPanel();
-const client = new BridgeClient(ui, {
+const devices = new AudioDeviceSelector({
+  onSpeakerChange: () => client?.applySpeaker(),
+});
+const voiceControls = new VoiceControls({
+  onConfigChange: (cfg) => client?.applyAudioConfig(cfg),
+  onSilence: () => client?.silence(),
+});
+client = new BridgeClient(ui, {
+  voiceControls,
+  devices,
   onMemoryUpdated: () => {
     if (!memoryPanel.panel.hidden) memoryPanel.refresh();
   },
 });
 
-ui.gate.addEventListener("change", () => client.setGate(ui.gate.checked));
+ui.exportMdBtn?.addEventListener("click", async () => {
+  const md = ui.exportMarkdown();
+  try {
+    await navigator.clipboard.writeText(md);
+    const prev = ui.exportMdBtn.textContent;
+    ui.exportMdBtn.textContent = "Copiado ✓";
+    setTimeout(() => { ui.exportMdBtn.textContent = prev; }, 1500);
+  } catch {
+    ui.setStatus("No se pudo copiar al portapapeles.");
+  }
+});
+
 ui.btn.addEventListener("click", () => {
   if (client.active) {
     client.stop();
@@ -369,6 +616,7 @@ ui.btn.addEventListener("click", () => {
     });
   }
 });
+
 ui.form.addEventListener("submit", (ev) => {
   ev.preventDefault();
   const text = ui.input.value.trim();
@@ -376,3 +624,7 @@ ui.form.addEventListener("submit", (ev) => {
   client.sendText(text);
   ui.input.value = "";
 });
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}

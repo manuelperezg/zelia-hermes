@@ -4,6 +4,8 @@ import { WS_CLOSE_QUOTA_EXCEEDED } from "./gemini-errors.mjs";
 import { GeminiSession } from "./gemini-session.mjs";
 import { SessionTranscript } from "./session-transcript.mjs";
 import { executeMemoryTool } from "./memory-tool.mjs";
+import { normalizeMode, getModeInstruction } from "./conversation-modes.mjs";
+import { esAccionSensible } from "./action-guard.mjs";
 
 /**
  * Orquesta una conexión individual de navegador:
@@ -14,6 +16,8 @@ export class ClientSession {
     id,
     browser,
     sesionHermes,
+    modo = "normal",
+    confirmacionVisual = true,
     geminiUrl,
     setupFn,
     modelo,
@@ -21,6 +25,7 @@ export class ClientSession {
     maxColaCtrl,
     hermesAsk,
     memoryStore,
+    metrics,
     logFn,
     onActivity,
     onSessionEnd,
@@ -28,10 +33,13 @@ export class ClientSession {
     this.id = id;
     this.browser = browser;
     this.sesionHermes = sesionHermes;
+    this.modo = normalizeMode(modo);
+    this.confirmacionVisual = confirmacionVisual;
     this.modelo = modelo;
     this.maxWsBuffer = maxWsBuffer;
     this.hermesAsk = hermesAsk;
     this.memoryStore = memoryStore;
+    this.metrics = metrics;
     this.logFn = logFn;
     this.onActivity = onActivity;
     this.onSessionEnd = onSessionEnd;
@@ -42,6 +50,7 @@ export class ClientSession {
     this.activityEndAt = 0;
     this.levelTracker = new AudioLevelTracker(3000);
     this.activeTools = new Map(); // fc.id -> AbortController
+    this.pendingConfirmations = new Map(); // fc.id -> (approved: boolean) => void
     this.transcript = new SessionTranscript();
 
     this.gemini = new GeminiSession({
@@ -54,11 +63,13 @@ export class ClientSession {
         onReady: ({ resumed }) => this.#sendJson({ t: "listo", modelo: this.modelo, reanudada: resumed }),
         onStatus: (msg) => this.#sendJson({ t: "estado", msg }),
         onError: (msg) => this.#sendJson({ t: "error", msg }),
+        onReconnect: () => this.metrics?.recordReconnect(),
         onFatalClose: (motivo) => {
           this.#sendJson({ t: "cerrado", msg: `Gemini cerró (${motivo})` });
           this.browser.close();
         },
         onQuotaExceeded: (payload) => {
+          this.metrics?.recordQuotaError();
           this.#cancelAllTools();
           this.#sendJson(payload);
           if (this.browser.readyState === WebSocket.OPEN) {
@@ -76,6 +87,7 @@ export class ClientSession {
     this.browser.on("message", (raw, isBinary) => this.#handleBrowserMessage(raw, isBinary));
     this.browser.on("close", () => this.#handleBrowserClose());
 
+    this.metrics?.clientConnected();
     this.#log(`navegador conectado (sesión Hermes: ${this.sesionHermes})`);
     this.onActivity?.();
     this.gemini.connect();
@@ -102,8 +114,30 @@ export class ClientSession {
   }
 
   #cancelAllTools() {
+    for (const resolveConfirm of this.pendingConfirmations.values()) resolveConfirm(false);
+    this.pendingConfirmations.clear();
     for (const ac of this.activeTools.values()) ac.abort();
     this.activeTools.clear();
+  }
+
+  #requestVisualConfirmation(id, peticion, signal, timeoutMs = 60000) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (approved) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        this.pendingConfirmations.delete(id);
+        resolve(Boolean(approved));
+      };
+      const onAbort = () => done(false);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const timer = setTimeout(() => done(false), timeoutMs);
+
+      this.pendingConfirmations.set(id, done);
+      this.#sendJson({ t: "confirmar_accion", id, peticion });
+    });
   }
 
   #handleBrowserMessage(raw, isBinary) {
@@ -122,6 +156,27 @@ export class ClientSession {
     } else if (msg.t === "texto" && msg.txt) {
       this.transcript.addUser(msg.txt);
       this.gemini.sendText(msg.txt);
+    } else if (msg.t === "cancelar_hermes") {
+      if (msg.id) {
+        const ac = this.activeTools.get(msg.id);
+        if (ac) {
+          this.#log(`hermes_ask cancelado desde UI (${msg.id})`);
+          ac.abort();
+          this.activeTools.delete(msg.id);
+        }
+      } else {
+        this.#log("todos los hermes_ask cancelados desde UI");
+        this.#cancelAllTools();
+      }
+    } else if (msg.t === "respuesta_confirmacion" && msg.id) {
+      const resolver = this.pendingConfirmations.get(msg.id);
+      if (resolver) resolver(Boolean(msg.aprobado));
+    } else if (msg.t === "modo" && msg.modo) {
+      this.modo = normalizeMode(msg.modo);
+      this.#log(`modo cambiado a ${this.modo}`);
+      const inst = getModeInstruction(this.modo);
+      this.gemini.sendText(inst || "[Cambio de modo: vuelve a modo normal conversacional de Zelia]");
+      this.#sendJson({ t: "modo_activo", modo: this.modo });
     }
   }
 
@@ -135,6 +190,7 @@ export class ClientSession {
     const sent = this.gemini.sendAudioPcm(buf);
     if (!sent && this.gemini.ready) {
       this.levelTracker.recordDrop();
+      this.metrics?.recordAudioDrop();
     }
   }
 
@@ -171,7 +227,9 @@ export class ClientSession {
       if (!part.inlineData?.data) continue;
       if (!this.firstAudioOutSent) {
         this.firstAudioOutSent = true;
-        const ttfa = this.activityEndAt ? ` (TTFA ${Date.now() - this.activityEndAt}ms)` : "";
+        const ttfaMs = this.activityEndAt ? Date.now() - this.activityEndAt : null;
+        if (ttfaMs !== null) this.metrics?.recordTtfa(ttfaMs);
+        const ttfa = ttfaMs !== null ? ` (TTFA ${ttfaMs}ms)` : "";
         this.activityEndAt = 0;
         this.#log(`1er audio de Zelia${ttfa}`);
       }
@@ -214,18 +272,31 @@ export class ClientSession {
       const peticion = String(fc.args?.peticion ?? "");
       const ac = new AbortController();
       this.activeTools.set(fc.id, ac);
-      const t0 = Date.now();
 
-      this.#sendJson({ t: "hermes", estado: "trabajando", txt: peticion });
+      if (this.confirmacionVisual && esAccionSensible(peticion)) {
+        this.#log(`esperando confirmación visual para hermes_ask (${fc.id})`);
+        const aprobado = await this.#requestVisualConfirmation(fc.id, peticion, ac.signal);
+        if (!aprobado) {
+          this.activeTools.delete(fc.id);
+          this.#log(`acción sensible rechazada/cancelada (${fc.id})`);
+          return { id: fc.id, name: fc.name, response: { result: "Acción cancelada por Pepe en pantalla." } };
+        }
+      }
+
+      const t0 = Date.now();
+      this.#sendJson({ t: "hermes", id: fc.id, estado: "trabajando", txt: peticion });
       const result = await this.hermesAsk(peticion, this.sesionHermes, ac.signal);
       this.activeTools.delete(fc.id);
 
       const durMs = Date.now() - t0;
       const aborted = ac.signal.aborted;
+      this.metrics?.recordHermes({ durMs, cancelled: aborted });
       this.transcript.addHermesCall({ peticion, durMs, ok: !aborted, cancelado: aborted });
       this.#log(`hermes_ask ${aborted ? "cancelado" : "ok"} en ${durMs}ms`);
-      if (!aborted) {
-        this.#sendJson({ t: "hermes", estado: "listo", txt: result, ms: durMs });
+      if (aborted) {
+        this.#sendJson({ t: "hermes", id: fc.id, estado: "cancelado", txt: result, ms: durMs });
+      } else {
+        this.#sendJson({ t: "hermes", id: fc.id, estado: "listo", txt: result, ms: durMs });
       }
       return { id: fc.id, name: fc.name, response: { result } };
     }));
@@ -235,6 +306,7 @@ export class ClientSession {
 
   #handleBrowserClose() {
     this.onActivity?.();
+    this.metrics?.clientDisconnected();
     this.#cancelAllTools();
     this.gemini.close();
     this.#log("navegador desconectado");

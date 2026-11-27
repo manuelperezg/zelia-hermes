@@ -7,8 +7,13 @@ const ROUTES = {
   "/styles.css": { file: "styles.css", type: "text/css; charset=utf-8" },
   "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
   "/memory-panel.js": { file: "memory-panel.js", type: "text/javascript; charset=utf-8" },
+  "/voice-controls.js": { file: "voice-controls.js", type: "text/javascript; charset=utf-8" },
+  "/audio-devices.js": { file: "audio-devices.js", type: "text/javascript; charset=utf-8" },
   "/worklet.js": { file: "worklet.js", type: "text/javascript; charset=utf-8" },
   "/player-worklet.js": { file: "player-worklet.js", type: "text/javascript; charset=utf-8" },
+  "/manifest.json": { file: "manifest.json", type: "application/manifest+json; charset=utf-8" },
+  "/icon.svg": { file: "icon.svg", type: "image/svg+xml; charset=utf-8" },
+  "/sw.js": { file: "sw.js", type: "text/javascript; charset=utf-8" },
 };
 
 /** Precarga archivos estáticos en memoria para evitar I/O síncrono por petición. */

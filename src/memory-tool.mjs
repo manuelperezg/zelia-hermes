@@ -62,5 +62,17 @@ export function executeMemoryTool(store, args = {}) {
     };
   }
 
+  if (accion === "buscar") {
+    const query = args.clave || args.valor || "";
+    const hits = store.searchHistory(query, { limit: 5 });
+    if (!hits.length) {
+      return { result: `No encontré recuerdos históricos relacionados con "${query}".`, changed: false };
+    }
+    const text = hits
+      .map((h) => (h.fecha ? `[${h.fecha}] ${h.texto}` : h.texto))
+      .join("; ");
+    return { result: `Encontré esto en tu historial: ${text}`, changed: false };
+  }
+
   return { result: `Acción de memoria desconocida: ${accion}`, changed: false };
 }

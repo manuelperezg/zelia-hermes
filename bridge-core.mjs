@@ -5,6 +5,9 @@ import { WebSocketServer } from "ws";
 import { setup as defaultSetup, MODELO } from "./persona.mjs";
 import { createStaticHandler } from "./src/static-files.mjs";
 import { createMemoryApiHandler } from "./src/memory-api.mjs";
+import { createMetricsCollector } from "./src/metrics-collector.mjs";
+import { normalizeMode, getModeInstruction } from "./src/conversation-modes.mjs";
+import { isRequestAuthorized } from "./src/auth.mjs";
 import { ClientSession } from "./src/client-session.mjs";
 import { sanitizarSesion, createHermesRunner } from "./src/hermes-client.mjs";
 
@@ -31,20 +34,40 @@ export function createBridgeServer({
   hermesAsk = createHermesRunner(),
   memoryStore = null,
   memoryConsolidator = null,
+  confirmacionVisual = true,
+  authToken = "",
   logFn = () => {},
 } = {}) {
   const serveStatic = createStaticHandler(publicDir);
-  const handleMemoryApi = createMemoryApiHandler(memoryStore);
   let ultimaActividad = Date.now();
   let actualPort = port;
   let clientCounter = 0;
+
+  const getAllowedOrigins = () => new Set([
+    `http://127.0.0.1:${actualPort}`,
+    `http://localhost:${actualPort}`,
+  ]);
+  const handleMemoryApi = createMemoryApiHandler(memoryStore, { getAllowedOrigins });
+  const metrics = createMetricsCollector();
 
   const touch = () => { ultimaActividad = Date.now(); };
 
   const server = http.createServer((req, res) => {
     touch();
     const pathname = (req.url || "/").split("?")[0];
-    if (pathname === "/api/memory") {
+    if (pathname === "/api/metrics" || pathname === "/api/memory" || pathname === "/api/memory/import") {
+      if (!isRequestAuthorized(req, authToken)) {
+        res.writeHead(401, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "No autorizado" }));
+        return;
+      }
+    }
+    if (pathname === "/api/metrics" && req.method === "GET") {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify(metrics.getSnapshot()));
+      return;
+    }
+    if (pathname === "/api/memory" || pathname === "/api/memory/import") {
       handleMemoryApi(req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500).end();
       });
@@ -58,7 +81,9 @@ export function createBridgeServer({
     path: "/ws",
     verifyClient: ({ req }) => {
       if (wss.clients.size >= maxClientes) return false;
+      if (!isRequestAuthorized(req, authToken)) return false;
       const origin = req.headers.origin || "";
+      if (authToken) return true; // En modo con token (p. ej. LAN/TLS), el token autentica el origen
       return origin === `http://127.0.0.1:${actualPort}` || origin === `http://localhost:${actualPort}`;
     },
   });
@@ -79,19 +104,25 @@ export function createBridgeServer({
   wss.on("connection", (browser, req) => {
     const urlObj = new URL(req.url || "/ws", `http://127.0.0.1:${actualPort}`);
     const sesionHermes = sanitizarSesion(urlObj.searchParams.get("sesion"), sesionDefault);
+    const modo = normalizeMode(urlObj.searchParams.get("modo"));
     const learnedContext = memoryStore?.formatForPrompt?.() || "";
+    const modeContext = getModeInstruction(modo);
+    const extraContext = [learnedContext, modeContext].filter(Boolean).join("\n\n");
 
     const session = new ClientSession({
       id: ++clientCounter,
       browser,
       sesionHermes,
+      modo,
+      confirmacionVisual,
       geminiUrl,
-      setupFn: (resumeHandle) => setupFn(resumeHandle, learnedContext),
+      setupFn: (resumeHandle) => setupFn(resumeHandle, extraContext),
       modelo,
       maxWsBuffer,
       maxColaCtrl,
       hermesAsk,
       memoryStore,
+      metrics,
       logFn,
       onActivity: touch,
       onSessionEnd: (transcript) => {

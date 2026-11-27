@@ -52,6 +52,71 @@ button.mini.danger {
   background: #5a2323;
 }
 
+button.mini.warn {
+  background: #8a5a14;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.voice-bar {
+  padding: 8px 18px;
+  background: #14171f;
+  border-bottom: 1px solid #2a2d35;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.slider-opt input[type="range"] {
+  width: 84px;
+  accent-color: #7c5cff;
+}
+
+.device-select {
+  background: #1a1d24;
+  color: #ddd;
+  border: 1px solid #2a2d35;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  max-width: 170px;
+}
+
+.metrics-badge {
+  font-size: 11px;
+  color: #8b93a6;
+  font-variant-numeric: tabular-nums;
+}
+
+.mem-header-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.vu-meter {
+  width: 96px;
+  height: 8px;
+  background: #232734;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-left: auto;
+}
+
+.vu-fill {
+  height: 100%;
+  width: 0%;
+  background: #5b6378;
+  transition: width 60ms linear, background-color 120ms ease;
+}
+
+.vu-fill.active {
+  background: #3ddc84;
+}
+
 #estado {
   color: #9aa;
   font-size: 13px;
@@ -211,6 +276,26 @@ label.opt {
   max-width: 85%;
   font-size: 13px;
   white-space: pre-wrap;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.her.cancelled {
+  background: #2a241c;
+  border-left-color: #e6a23c;
+}
+
+.her-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.her-timer {
+  color: #9aa;
+  font-size: 12px;
 }
 
 .err {
@@ -222,6 +307,28 @@ label.opt {
   border-radius: 6px;
   font-size: 13px;
   white-space: pre-wrap;
+}
+
+.confirm-card {
+  align-self: stretch;
+  background: #2f2614;
+  border-left: 3px solid #f0b429;
+  color: #fce7b2;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+button.mini.approve {
+  background: #2b7a4b;
 }
 
 form.chat-form {

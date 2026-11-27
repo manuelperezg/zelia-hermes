@@ -1,7 +1,7 @@
-// Captura PCM16 a 16 kHz en chunks de 30 ms (480 muestras) con puerta de ruido opcional.
-// Envía ArrayBuffer transferible (zero-copy) al hilo principal para transmisión binaria por WS.
-const CHUNK_SAMPLES = 480; // 30 ms a 16 kHz (antes 100 ms)
-const HANGOVER_CHUNKS = 14; // ~420 ms de cola tras detectar voz para no cortar finales de frase
+// Captura PCM16 a 16 kHz en chunks de 30 ms (480 muestras) con puerta de ruido,
+// umbral ajustable, mute sin cortar la sesión y telemetría opcional de nivel (vúmetro).
+const CHUNK_SAMPLES = 480; // 30 ms a 16 kHz
+const HANGOVER_CHUNKS = 14; // ~420 ms de cola tras detectar voz
 
 class CaptureProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -9,10 +9,18 @@ class CaptureProcessor extends AudioWorkletProcessor {
     this.buf = new Int16Array(CHUNK_SAMPLES);
     this.offset = 0;
     this.gateEnabled = true;
-    this.gateThreshold = 140; // RMS en escala Int16 (silencio/ruido suave ~50-90, voz >300)
+    this.gateThreshold = 140;
+    this.muted = false;
+    this.emitLevel = false;
     this.hangover = 0;
+
     this.port.onmessage = (e) => {
-      if (e.data && typeof e.data.gate === "boolean") this.gateEnabled = e.data.gate;
+      const cfg = e.data;
+      if (!cfg || typeof cfg !== "object") return;
+      if (typeof cfg.gate === "boolean") this.gateEnabled = cfg.gate;
+      if (typeof cfg.threshold === "number" && cfg.threshold >= 0) this.gateThreshold = cfg.threshold;
+      if (typeof cfg.muted === "boolean") this.muted = cfg.muted;
+      if (typeof cfg.level === "boolean") this.emitLevel = cfg.level;
     };
   }
 
@@ -25,21 +33,30 @@ class CaptureProcessor extends AudioWorkletProcessor {
       this.buf[this.offset++] = s < 0 ? s * 32768 : s * 32767;
 
       if (this.offset === CHUNK_SAMPLES) {
-        let out = this.buf;
-        if (this.gateEnabled) {
-          let ss = 0;
-          for (let j = 0; j < CHUNK_SAMPLES; j++) ss += out[j] * out[j];
-          const rms = Math.sqrt(ss / CHUNK_SAMPLES);
+        const out = this.buf;
+        let ss = 0;
+        for (let j = 0; j < CHUNK_SAMPLES; j++) ss += out[j] * out[j];
+        const rms = Math.sqrt(ss / CHUNK_SAMPLES);
+
+        let gated = false;
+        if (this.muted) {
+          out.fill(0);
+          gated = true;
+        } else if (this.gateEnabled) {
           if (rms >= this.gateThreshold) {
             this.hangover = HANGOVER_CHUNKS;
           } else if (this.hangover > 0) {
             this.hangover--;
           } else {
-            // Silencio limpio para que el VAD de Gemini cierre el turno rápido y sin falsos positivos
             out.fill(0);
+            gated = true;
           }
         }
+
         this.port.postMessage(out.buffer, [out.buffer]);
+        if (this.emitLevel) {
+          this.port.postMessage({ t: "level", rms: Math.round(rms), gated });
+        }
         this.buf = new Int16Array(CHUNK_SAMPLES);
         this.offset = 0;
       }

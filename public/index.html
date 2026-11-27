@@ -3,18 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#7c5cff">
   <title>Zelia · Hermes</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header>
     <button id="btn" type="button">Hablar con Zelia</button>
     <span id="estado">desconectada · usa audífonos para evitar eco</span>
+    <button id="btn-export-md" type="button" class="secondary" title="Copiar conversación actual en Markdown">Copiar MD</button>
+    <button id="btn-mem" type="button" class="secondary">Memoria</button>
+  </header>
+
+  <div class="voice-bar">
+    <button id="btn-mute" type="button" class="mini" disabled title="Silenciar micrófono sin colgar (tecla M)">Mute (M)</button>
+    <button id="btn-silence" type="button" class="mini" disabled title="Callar respuesta de Zelia al instante (tecla Esc)">Callar (Esc)</button>
+
+    <label class="opt" title="Mantén presionada la barra espaciadora para hablar">
+      <input id="ptt" type="checkbox"> Push-to-Talk
+    </label>
+
     <label class="opt" title="Silencia ruido de fondo constante para que Zelia detecte antes cuándo terminaste de hablar">
       <input id="gate" type="checkbox" checked> Filtro de ruido
     </label>
-    <button id="btn-mem" type="button" class="secondary">Memoria</button>
-  </header>
+
+    <label class="opt slider-opt" title="Umbral del filtro de ruido (mayor = más estricto)">
+      Umbral <input id="gate-threshold" type="range" min="40" max="500" step="10" value="140">
+      <span id="gate-val">140</span>
+    </label>
+
+    <select id="mode-select" class="device-select" title="Modo de conversación de Zelia">
+      <option value="normal">Modo: Normal</option>
+      <option value="incidente">Modo: Incidente</option>
+      <option value="arquitectura">Modo: Arquitectura</option>
+      <option value="silencioso">Modo: Silencioso</option>
+    </select>
+
+    <select id="mic-select" class="device-select" title="Seleccionar micrófono"></select>
+    <select id="spk-select" class="device-select" title="Seleccionar salida de audio"></select>
+
+    <span id="metrics-badge" class="metrics-badge" title="Métricas en vivo del puente"></span>
+
+    <div class="vu-meter" title="Nivel del micrófono en vivo (verde = voz enviada)">
+      <div id="vu-fill" class="vu-fill"></div>
+    </div>
+  </div>
 
   <div class="workspace">
     <main id="log"></main>
@@ -22,7 +57,12 @@
     <aside id="memory-panel" hidden>
       <div class="mem-header">
         <h2>Memoria de Zelia</h2>
-        <button id="btn-mem-close" type="button" class="mini">Cerrar</button>
+        <div class="mem-header-actions">
+          <button id="btn-mem-export" type="button" class="mini" title="Descargar respaldo JSON">Exportar</button>
+          <button id="btn-mem-import" type="button" class="mini" title="Importar respaldo JSON">Importar</button>
+          <input id="mem-import-file" type="file" accept=".json,application/json" hidden>
+          <button id="btn-mem-close" type="button" class="mini">Cerrar</button>
+        </div>
       </div>
       <div id="mem-list" class="mem-list"></div>
       <form id="mem-form" class="mem-form">

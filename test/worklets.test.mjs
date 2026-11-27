@@ -85,6 +85,30 @@ test("worklet.js (CaptureProcessor): noise gate silencia ruido bajo y mantiene h
   assert.equal(afterHangover.reduce((a, b) => a + Math.abs(b), 0), 0);
 });
 
+test("worklet.js (CaptureProcessor): soporta mute, umbral dinámico y telemetría de nivel", () => {
+  const CaptureProcessor = loadWorkletClass("worklet.js", "p");
+  const proc = new CaptureProcessor();
+  proc.port.onmessage({ data: { gate: true, threshold: 500, level: true } });
+
+  // Señal media (0.01 -> RMS ~327 < 500) -> silenciada por umbral alto y reporta gated: true
+  const med = new Float32Array(480).fill(0.01);
+  proc.process([[med]]);
+  const pcm1 = new Int16Array(proc.posted.find((x) => x instanceof ArrayBuffer));
+  const lvl1 = proc.posted.find((x) => x && x.t === "level");
+  assert.equal(pcm1.reduce((a, b) => a + Math.abs(b), 0), 0);
+  assert.ok(lvl1 && lvl1.gated === true && lvl1.rms > 200);
+
+  // Con mute activo, incluso voz fuerte se emite en silencio total
+  proc.posted = [];
+  proc.port.onmessage({ data: { muted: true } });
+  const loud = new Float32Array(480).fill(0.5);
+  proc.process([[loud]]);
+  const pcmMuted = new Int16Array(proc.posted.find((x) => x instanceof ArrayBuffer));
+  const lvlMuted = proc.posted.find((x) => x && x.t === "level");
+  assert.equal(pcmMuted.reduce((a, b) => a + Math.abs(b), 0), 0);
+  assert.equal(lvlMuted.gated, true);
+});
+
 test("player-worklet.js (PlayerProcessor): espera jitter buffer de 480 muestras, reproduce y corta con 'clear'", () => {
   const PlayerProcessor = loadWorkletClass("player-worklet.js", "player");
   const proc = new PlayerProcessor();

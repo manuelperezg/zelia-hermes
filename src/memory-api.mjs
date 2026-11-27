@@ -27,16 +27,37 @@ function sendJson(res, statusCode, data) {
 }
 
 /** Maneja GET / POST / DELETE sobre /api/memory para el panel lateral de la UI. */
-export function createMemoryApiHandler(memoryStore) {
+export function createMemoryApiHandler(memoryStore, { getAllowedOrigins } = {}) {
   return async function handleMemoryApi(req, res) {
     if (!memoryStore) {
       return sendJson(res, 503, { error: "Memoria desactivada" });
+    }
+
+    if (req.method === "POST" || req.method === "DELETE") {
+      const origin = req.headers?.origin;
+      if (origin && getAllowedOrigins) {
+        const allowed = getAllowedOrigins();
+        if (!allowed.has(origin)) {
+          return sendJson(res, 403, { error: "Origin no autorizado" });
+        }
+      }
     }
 
     const urlObj = new URL(req.url || "/api/memory", "http://127.0.0.1");
 
     if (req.method === "GET") {
       return sendJson(res, 200, memoryStore.getSnapshot());
+    }
+
+    if (req.method === "POST" && urlObj.pathname === "/api/memory/import") {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+      const stats = memoryStore.importSnapshot(body, { replace: Boolean(body?.replace) });
+      return sendJson(res, 200, { stats, ...memoryStore.getSnapshot() });
     }
 
     if (req.method === "POST") {

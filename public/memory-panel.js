@@ -4,12 +4,20 @@ const CATEGORY_LABELS = {
   lecciones: "Lecciones de Zelia",
 };
 
+function authHeaders(extra = {}) {
+  const token = new URLSearchParams(location.search).get("token");
+  return token ? { ...extra, authorization: `Bearer ${token}` } : extra;
+}
+
 /** Panel lateral interactivo para inspeccionar, agregar, editar y olvidar aprendizajes de Zelia. */
 export class MemoryPanel {
   constructor() {
     this.panel = document.getElementById("memory-panel");
     this.toggleBtn = document.getElementById("btn-mem");
     this.closeBtn = document.getElementById("btn-mem-close");
+    this.exportBtn = document.getElementById("btn-mem-export");
+    this.importBtn = document.getElementById("btn-mem-import");
+    this.importFile = document.getElementById("mem-import-file");
     this.listEl = document.getElementById("mem-list");
     this.form = document.getElementById("mem-form");
     this.catInput = document.getElementById("mem-cat");
@@ -28,7 +36,7 @@ export class MemoryPanel {
 
   async refresh() {
     try {
-      const res = await fetch("/api/memory");
+      const res = await fetch("/api/memory", { headers: authHeaders() });
       if (!res.ok) {
         this.#setMessage("Memoria desactivada o no disponible.", true);
         return;
@@ -43,11 +51,57 @@ export class MemoryPanel {
   #bindEvents() {
     this.toggleBtn?.addEventListener("click", () => this.toggle());
     this.closeBtn?.addEventListener("click", () => { this.panel.hidden = true; });
+    this.exportBtn?.addEventListener("click", () => this.#exportJson());
+    this.importBtn?.addEventListener("click", () => this.importFile?.click());
+    this.importFile?.addEventListener("change", () => this.#importJsonFile());
 
     this.form?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       await this.#saveForm();
     });
+  }
+
+  async #exportJson() {
+    try {
+      const res = await fetch("/api/memory", { headers: authHeaders() });
+      if (!res.ok) return;
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `zelia-memoria-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      this.#setMessage("Memoria exportada.", false);
+    } catch {
+      this.#setMessage("No se pudo exportar.", true);
+    }
+  }
+
+  async #importJsonFile() {
+    const file = this.importFile?.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await fetch("/api/memory/import", {
+        method: "POST",
+        headers: authHeaders({ "content-type": "application/json" }),
+        body: JSON.stringify(parsed),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        this.#setMessage(data.error || "Error al importar.", true);
+        return;
+      }
+      this.#render(data);
+      const st = data.stats || {};
+      this.#setMessage(`Importado (+${st.aceptados || 0} aceptados, ${st.rechazados || 0} bloqueados).`, false);
+    } catch {
+      this.#setMessage("Archivo JSON inválido.", true);
+    } finally {
+      this.importFile.value = "";
+    }
   }
 
   async #saveForm() {
@@ -59,7 +113,7 @@ export class MemoryPanel {
     try {
       const res = await fetch("/api/memory", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: authHeaders({ "content-type": "application/json" }),
         body: JSON.stringify({ categoria, clave: clave || valor, valor }),
       });
       const data = await res.json();
@@ -78,7 +132,7 @@ export class MemoryPanel {
 
   async #deleteItem(categoria, clave) {
     const qs = new URLSearchParams({ categoria, clave });
-    const res = await fetch(`/api/memory?${qs}`, { method: "DELETE" });
+    const res = await fetch(`/api/memory?${qs}`, { method: "DELETE", headers: authHeaders() });
     if (res.ok) {
       this.#render(await res.json());
       this.#setMessage("Recuerdo eliminado.", false);
@@ -86,7 +140,7 @@ export class MemoryPanel {
   }
 
   async #deleteEpisode(index) {
-    const res = await fetch(`/api/memory?episodio=${index}`, { method: "DELETE" });
+    const res = await fetch(`/api/memory?episodio=${index}`, { method: "DELETE", headers: authHeaders() });
     if (res.ok) {
       this.#render(await res.json());
       this.#setMessage("Episodio eliminado.", false);

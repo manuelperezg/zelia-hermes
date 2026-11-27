@@ -167,6 +167,7 @@ export class GeminiSession {
     if (msg.goAway) {
       this.log(`Gemini goAway recibido (timeLeft=${msg.goAway.timeLeft || "?"})`);
       if (this.resumeHandle && sock === this.socket) {
+        this.handlers.onReconnect?.();
         this.connect(true);
       }
       return;
@@ -217,6 +218,7 @@ export class GeminiSession {
 
     const delayMs = Math.min(8000, 350 * (2 ** this.retries)) + Math.floor(Math.random() * 250);
     this.retries++;
+    this.handlers.onReconnect?.();
     this.log(`reconectando Gemini #${this.retries} en ${delayMs}ms (${motivo}, handle=${this.resumeHandle ? "sí" : "no"})`);
     this.handlers.onStatus?.(`reconectando con Gemini (${this.retries}/${MAX_REINTENTOS})…`);
 

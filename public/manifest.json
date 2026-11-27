@@ -1,0 +1,17 @@
+{
+  "name": "Zelia · Hermes",
+  "short_name": "Zelia",
+  "description": "Asistente de voz en tiempo real conectado a Gemini Live y Hermes",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#7c5cff",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

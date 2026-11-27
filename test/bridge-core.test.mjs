@@ -525,11 +525,253 @@ test("bridge: soporta toolCall zelia_memory en vivo y API REST /api/memory (GET/
     const body2 = await delRes.json();
     assert.equal(body2.profile.preferencias.length, 0);
 
-    // 5. Sirve /memory-panel.js
+    // 5. Sirve /memory-panel.js y /voice-controls.js
     const jsRes = await fetch(`http://127.0.0.1:${port}/memory-panel.js`);
     assert.equal(jsRes.status, 200);
+    const vcRes = await fetch(`http://127.0.0.1:${port}/voice-controls.js`);
+    assert.equal(vcRes.status, 200);
+
+    // 6. Bloquea Origin malicioso en POST/DELETE /api/memory (anti-CSRF -> 403)
+    const csrfPost = await fetch(`http://127.0.0.1:${port}/api/memory`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://evil.example" },
+      body: JSON.stringify({ categoria: "preferencias", clave: "x", valor: "hack" }),
+    });
+    assert.equal(csrfPost.status, 403);
+
+    const csrfDel = await fetch(`http://127.0.0.1:${port}/api/memory?categoria=glosario&clave=doters`, {
+      method: "DELETE",
+      headers: { origin: "https://evil.example" },
+    });
+    assert.equal(csrfDel.status, 403);
   } finally {
     browser.close();
+    await bridge.stop();
+    await gemini.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bridge: permite cancelar un hermes_ask activo desde el navegador ({t:'cancelar_hermes'})", async () => {
+  const gemini = await createMockGemini();
+  let abortedByBrowser = false;
+
+  const bridge = createBridgeServer({
+    port: 0,
+    geminiUrl: gemini.url,
+    logFn: () => {},
+    hermesAsk: async (_peticion, _sesion, signal) => new Promise((resolve) => {
+      const t = setTimeout(() => resolve("tarde"), 5000);
+      signal.addEventListener("abort", () => {
+        clearTimeout(t);
+        abortedByBrowser = true;
+        resolve("Petición cancelada por el usuario.");
+      }, { once: true });
+    }),
+  });
+  const port = await bridge.start();
+  const browser = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: `http://127.0.0.1:${port}` });
+
+  try {
+    await waitForMsg(browser, (m, bin) => !bin && m.t === "listo");
+    const pTrabajando = waitForMsg(browser, (m, bin) => !bin && m.t === "hermes" && m.estado === "trabajando");
+
+    gemini.connections[0].ws.send(JSON.stringify({
+      toolCall: {
+        functionCalls: [{ id: "h_cancel_1", name: "hermes_ask", args: { peticion: "consulta larga" } }],
+      },
+    }));
+
+    const workingMsg = await pTrabajando;
+    assert.equal(workingMsg.id, "h_cancel_1");
+
+    const pCancelado = waitForMsg(browser, (m, bin) => !bin && m.t === "hermes" && m.estado === "cancelado");
+    browser.send(JSON.stringify({ t: "cancelar_hermes", id: "h_cancel_1" }));
+
+    const cancelledMsg = await pCancelado;
+    assert.equal(cancelledMsg.id, "h_cancel_1");
+    assert.equal(abortedByBrowser, true);
+  } finally {
+    browser.close();
+    await bridge.stop();
+    await gemini.close();
+  }
+});
+
+test("bridge: expone /api/metrics en vivo, /api/memory/import (con anti-CSRF) y /audio-devices.js", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zelia-f2-"));
+  const memoryStore = createMemoryStore(dir);
+  const gemini = await createMockGemini();
+  const bridge = createBridgeServer({
+    port: 0,
+    geminiUrl: gemini.url,
+    hermesAsk: async () => "ok",
+    memoryStore,
+    logFn: () => {},
+  });
+  const port = await bridge.start();
+  const browser = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: `http://127.0.0.1:${port}` });
+
+  try {
+    await waitForMsg(browser, (m, bin) => !bin && m.t === "listo");
+
+    // Simular ACTIVITY_END -> primer audio para registrar TTFA
+    const gSock = gemini.connections[0].ws;
+    gSock.send(JSON.stringify({ voiceActivity: { type: "ACTIVITY_END" } }));
+    await new Promise((r) => setTimeout(r, 25));
+    const pAudio = waitForMsg(browser, (_m, bin) => bin === true);
+    gSock.send(JSON.stringify({
+      serverContent: { modelTurn: { parts: [{ inlineData: { data: Buffer.from([1, 2]).toString("base64") } }] } },
+    }));
+    await pAudio;
+
+    // 1. GET /api/metrics refleja cliente activo y TTFA registrado
+    const metRes = await fetch(`http://127.0.0.1:${port}/api/metrics`);
+    assert.equal(metRes.status, 200);
+    const metrics = await metRes.json();
+    assert.equal(metrics.activeClients, 1);
+    assert.equal(metrics.ttfa.count, 1);
+    assert.ok(metrics.ttfa.lastMs >= 10);
+
+    // 2. POST /api/memory/import funciona desde origen local y bloquea origen externo (403)
+    const impBad = await fetch(`http://127.0.0.1:${port}/api/memory/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://evil.example" },
+      body: JSON.stringify({ profile: { preferencias: [] }, episodes: [] }),
+    });
+    assert.equal(impBad.status, 403);
+
+    const impOk = await fetch(`http://127.0.0.1:${port}/api/memory/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: `http://127.0.0.1:${port}` },
+      body: JSON.stringify({
+        profile: { preferencias: [{ clave: "imp1", valor: "Preferencia importada" }] },
+        episodes: [{ fecha: "2026-11-27", resumen: "Resumen importado" }],
+      }),
+    });
+    assert.equal(impOk.status, 200);
+    const impData = await impOk.json();
+    assert.equal(impData.profile.preferencias[0].clave, "imp1");
+    assert.equal(impData.episodes.length, 1);
+
+    // 3. Sirve /audio-devices.js
+    const devJs = await fetch(`http://127.0.0.1:${port}/audio-devices.js`);
+    assert.equal(devJs.status, 200);
+  } finally {
+    browser.close();
+    await bridge.stop();
+    await gemini.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("bridge: aplica ?modo=incidente en setup y exige confirmación visual en acciones sensibles", async () => {
+  const gemini = await createMockGemini();
+  const ejecutadas = [];
+
+  const bridge = createBridgeServer({
+    port: 0,
+    geminiUrl: gemini.url,
+    confirmacionVisual: true,
+    logFn: () => {},
+    hermesAsk: async (peticion) => {
+      ejecutadas.push(peticion);
+      return `hecho:${peticion}`;
+    },
+  });
+  const port = await bridge.start();
+  const browser = new WebSocket(`ws://127.0.0.1:${port}/ws?modo=incidente`, {
+    origin: `http://127.0.0.1:${port}`,
+  });
+
+  try {
+    await waitForMsg(browser, (m, bin) => !bin && m.t === "listo");
+
+    // 1. Setup incluye instrucción de modo incidente
+    const sysText = gemini.connections[0].messages[0].setup.systemInstruction.parts[0].text;
+    assert.match(sysText, /MODO ACTIVO: INCIDENTE/i);
+
+    const gSock = gemini.connections[0].ws;
+
+    // 2. Acción sensible rechazada por el usuario en pantalla -> NO ejecuta hermesAsk
+    const pConfirm1 = waitForMsg(browser, (m, bin) => !bin && m.t === "confirmar_accion");
+    gSock.send(JSON.stringify({
+      toolCall: {
+        functionCalls: [{ id: "act_reject", name: "hermes_ask", args: { peticion: "Borra la tabla temporal" } }],
+      },
+    }));
+    const req1 = await pConfirm1;
+    assert.equal(req1.id, "act_reject");
+    browser.send(JSON.stringify({ t: "respuesta_confirmacion", id: "act_reject", aprobado: false }));
+
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(ejecutadas.length, 0, "No debe ejecutar hermesAsk si el usuario rechaza");
+
+    // 3. Acción sensible aprobada por el usuario -> SÍ ejecuta hermesAsk
+    const pConfirm2 = waitForMsg(browser, (m, bin) => !bin && m.t === "confirmar_accion");
+    gSock.send(JSON.stringify({
+      toolCall: {
+        functionCalls: [{ id: "act_ok", name: "hermes_ask", args: { peticion: "Despliega hotfix a producción" } }],
+      },
+    }));
+    await pConfirm2;
+    browser.send(JSON.stringify({ t: "respuesta_confirmacion", id: "act_ok", aprobado: true }));
+
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepEqual(ejecutadas, ["Despliega hotfix a producción"]);
+  } finally {
+    browser.close();
+    await bridge.stop();
+    await gemini.close();
+  }
+});
+
+test("bridge: protege /api/* y /ws con authToken opcional y sirve activos PWA", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zelia-f4-"));
+  const memoryStore = createMemoryStore(dir);
+  const gemini = await createMockGemini();
+  const token = "tok-secreto-123";
+  const bridge = createBridgeServer({
+    port: 0,
+    geminiUrl: gemini.url,
+    authToken: token,
+    memoryStore,
+    hermesAsk: async () => "ok",
+    logFn: () => {},
+  });
+  const port = await bridge.start();
+
+  try {
+    // 1. Activos PWA disponibles
+    for (const p of ["/manifest.json", "/icon.svg", "/sw.js"]) {
+      const res = await fetch(`http://127.0.0.1:${port}${p}`);
+      assert.equal(res.status, 200, `${p} debe responder 200`);
+    }
+
+    // 2. /api/metrics y /api/memory bloquean sin token (401) y aceptan con Bearer
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/metrics`)).status, 401);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/memory`)).status, 401);
+
+    const okMetrics = await fetch(`http://127.0.0.1:${port}/api/metrics`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(okMetrics.status, 200);
+
+    // 3. /ws rechaza sin token y acepta con ?token=
+    await assert.rejects(
+      new Promise((resolve, reject) => {
+        const wsBad = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: `http://127.0.0.1:${port}` });
+        wsBad.on("open", () => { wsBad.close(); resolve(); });
+        wsBad.on("error", reject);
+      }),
+    );
+
+    const wsOk = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${token}`, {
+      origin: `http://127.0.0.1:${port}`,
+    });
+    await waitForMsg(wsOk, (m, bin) => !bin && m.t === "listo");
+    wsOk.close();
+  } finally {
     await bridge.stop();
     await gemini.close();
     fs.rmSync(dir, { recursive: true, force: true });
