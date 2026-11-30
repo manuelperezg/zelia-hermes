@@ -117,7 +117,7 @@ export function createBridgeServer({
       modo,
       confirmacionVisual,
       geminiUrl,
-      setupFn: (resumeHandle) => setupFn(resumeHandle, extraContext, voz),
+      setupFn: (resumeHandle) => setupFn(resumeHandle, extraContext, voz, modo),
       modelo,
       maxWsBuffer,
       maxColaCtrl,

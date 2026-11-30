@@ -777,3 +777,56 @@ test("bridge: protege /api/* y /ws con authToken opcional y sirve activos PWA", 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("bridge: ?modo=reunion inyecta instrucciones de Teams y VAD START_SENSITIVITY_LOW", async () => {
+  const gemini = await createMockGemini();
+  const bridge = createBridgeServer({
+    port: 0,
+    geminiUrl: gemini.url,
+    hermesAsk: async () => "ok",
+    logFn: () => {},
+  });
+  const port = await bridge.start();
+  const browser = new WebSocket(`ws://127.0.0.1:${port}/ws?modo=reunion`, {
+    origin: `http://127.0.0.1:${port}`,
+  });
+
+  try {
+    await waitForMsg(browser, (m, bin) => !bin && m.t === "listo");
+    const setupPayload = gemini.connections[0].messages[0].setup;
+    assert.match(setupPayload.systemInstruction.parts[0].text, /MODO ACTIVO: REUNI[OÓ]N TEAMS/i);
+    assert.equal(
+      setupPayload.realtimeInputConfig.automaticActivityDetection.startOfSpeechSensitivity,
+      "START_SENSITIVITY_LOW",
+    );
+  } finally {
+    browser.close();
+    await bridge.stop();
+    await gemini.close();
+  }
+});
+
+test("bridge: reenvía {t:'audio_stream_end'} como realtimeInput.audioStreamEnd: true a Gemini", async () => {
+  const gemini = await createMockGemini();
+  const bridge = createBridgeServer({
+    port: 0,
+    geminiUrl: gemini.url,
+    hermesAsk: async () => "ok",
+    logFn: () => {},
+  });
+  const port = await bridge.start();
+  const browser = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: `http://127.0.0.1:${port}` });
+
+  try {
+    await waitForMsg(browser, (m, bin) => !bin && m.t === "listo");
+    browser.send(JSON.stringify({ t: "audio_stream_end" }));
+    await new Promise((r) => setTimeout(r, 60));
+
+    const endMsg = gemini.received.find((m) => m.realtimeInput?.audioStreamEnd === true);
+    assert.ok(endMsg, "Gemini debe recibir realtimeInput.audioStreamEnd: true");
+  } finally {
+    browser.close();
+    await bridge.stop();
+    await gemini.close();
+  }
+});

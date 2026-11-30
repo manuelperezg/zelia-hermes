@@ -109,6 +109,63 @@ test("worklet.js (CaptureProcessor): soporta mute, umbral dinámico y telemetrí
   assert.equal(lvlMuted.gated, true);
 });
 
+test("worklet.js (CaptureProcessor): attackChunks bloquea picos breves de Teams y abre solo con voz sostenida", () => {
+  const CaptureProcessor = loadWorkletClass("worklet.js", "p");
+  const proc = new CaptureProcessor();
+  proc.port.onmessage({ data: { gate: true, threshold: 250, attackChunks: 2, level: true } });
+
+  // 1er chunk fuerte aislado (ej. golpe/fuga breve de Teams) -> aún bloqueado
+  const loud = new Float32Array(480).fill(0.2);
+  proc.process([[loud]]);
+  const pcm1 = new Int16Array(proc.posted.find((x) => x instanceof ArrayBuffer));
+  assert.equal(pcm1.reduce((a, b) => a + Math.abs(b), 0), 0, "1er chunk aislado debe ser silenciado");
+
+  // 2do chunk consecutivo fuerte (voz sostenida de Pepe) -> abre el gate
+  proc.posted = [];
+  proc.process([[loud]]);
+  const pcm2 = new Int16Array(proc.posted.find((x) => x instanceof ArrayBuffer));
+  assert.ok(pcm2[0] > 5000, "2do chunk consecutivo debe pasar la voz");
+});
+
+test("worklet.js (CaptureProcessor): en modo DTX deja de emitir audio en silencio/mute y envía stream_end", () => {
+  const CaptureProcessor = loadWorkletClass("worklet.js", "p");
+  const proc = new CaptureProcessor();
+  proc.port.onmessage({ data: { gate: true, threshold: 200, dtx: true, muted: false } });
+
+  const silence = new Float32Array(480).fill(0.0005);
+  const voice = new Float32Array(480).fill(0.25);
+
+  // 1. Silencio inicial: NO debe enviar chunks PCM (0 cuota)
+  proc.process([[silence]]);
+  assert.equal(proc.posted.filter((x) => x instanceof ArrayBuffer).length, 0);
+
+  // 2. Voz activa: sí envía audio PCM
+  proc.process([[voice]]);
+  assert.equal(proc.posted.filter((x) => x instanceof ArrayBuffer).length, 1);
+
+  // 3. Al activar mute mientras transmitía: emite stream_end y NO envía más audio
+  proc.posted = [];
+  proc.port.onmessage({ data: { muted: true } });
+  proc.process([[voice]]);
+  assert.equal(proc.posted.filter((x) => x instanceof ArrayBuffer).length, 0);
+  assert.ok(proc.posted.some((x) => x && x.t === "stream_end"), "Debe emitir stream_end al mutear");
+
+  // 4. Chunks posteriores en mute: 0 audio y no repite stream_end
+  proc.posted = [];
+  proc.process([[voice]]);
+  assert.equal(proc.posted.length, 0);
+
+  // 5. Sin mute, tras voz seguida de silencio prolongado: emite stream_end y corta transmisión
+  proc.port.onmessage({ data: { muted: false } });
+  proc.process([[voice]]);
+  proc.posted = [];
+  for (let i = 0; i < 40; i++) proc.process([[silence]]);
+  assert.ok(proc.posted.some((x) => x && x.t === "stream_end"), "Debe emitir stream_end tras silencio sostenido");
+  proc.posted = [];
+  proc.process([[silence]]);
+  assert.equal(proc.posted.filter((x) => x instanceof ArrayBuffer).length, 0, "No debe enviar audio tras stream_end");
+});
+
 test("player-worklet.js (PlayerProcessor): espera jitter buffer de 480 muestras, reproduce y corta con 'clear'", () => {
   const PlayerProcessor = loadWorkletClass("player-worklet.js", "player");
   const proc = new PlayerProcessor();

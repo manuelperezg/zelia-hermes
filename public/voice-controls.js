@@ -28,9 +28,31 @@ export class VoiceControls {
     this.pttEnabled = false;
     this.pttPressed = false;
     this.sessionActive = false;
+    this.attackChunks = 1;
+    this.adaptiveFloor = false;
 
     this.#bindEvents();
     this.#syncUi();
+  }
+
+  setMeetingPreset(enabled) {
+    if (enabled) {
+      this.pttEnabled = true;
+      this.pttPressed = false;
+      this.attackChunks = 2;
+      this.adaptiveFloor = true;
+      if (this.pttCheckbox) this.pttCheckbox.checked = true;
+      if (this.gateCheckbox) this.gateCheckbox.checked = true;
+      if (this.thresholdInput) this.thresholdInput.value = "260";
+    } else {
+      this.pttEnabled = false;
+      this.pttPressed = false;
+      this.attackChunks = 1;
+      this.adaptiveFloor = false;
+      if (this.pttCheckbox) this.pttCheckbox.checked = false;
+      if (this.thresholdInput) this.thresholdInput.value = "140";
+    }
+    this.#emitAndSync();
   }
 
   setSessionActive(active) {
@@ -47,7 +69,10 @@ export class VoiceControls {
     return {
       gate: Boolean(this.gateCheckbox?.checked),
       threshold: Number(this.thresholdInput?.value || 140),
+      attackChunks: this.attackChunks,
+      adaptiveFloor: this.adaptiveFloor,
       muted: effectiveMuted,
+      dtx: true,
       level: true,
     };
   }

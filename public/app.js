@@ -29,6 +29,8 @@ class ChatUI {
     this.btnLabel = document.getElementById("btn-label");
     this.exportMdBtn = document.getElementById("btn-export-md");
     this.modeSelect = document.getElementById("mode-select");
+    this.meetingAudioWrap = document.getElementById("meeting-audio-wrap");
+    this.meetingAudioCheck = document.getElementById("meeting-audio");
     this.voiceSelect = document.getElementById("voice-select");
     this.metricsBadge = document.getElementById("metrics-badge");
     this.estado = document.getElementById("estado");
@@ -224,8 +226,9 @@ class ChatUI {
 
 /** Captura micrófono a 16 kHz (PCM16) y reproduce salida de Zelia a 24 kHz con corte instantáneo. */
 class AudioEngine {
-  constructor({ onCaptureChunk, onLevel, getAudioConfig, devices }) {
+  constructor({ onCaptureChunk, onStreamEnd, onLevel, getAudioConfig, devices }) {
     this.onCaptureChunk = onCaptureChunk;
+    this.onStreamEnd = onStreamEnd;
     this.onLevel = onLevel;
     this.getAudioConfig = getAudioConfig;
     this.devices = devices;
@@ -313,6 +316,8 @@ class AudioEngine {
       this.captureNode.port.onmessage = (ev) => {
         if (ev.data instanceof ArrayBuffer) {
           this.onCaptureChunk(ev.data);
+        } else if (ev.data?.t === "stream_end") {
+          this.onStreamEnd?.();
         } else if (ev.data?.t === "level") {
           this.onLevel?.(ev.data.rms, ev.data.gated);
         }
@@ -393,6 +398,7 @@ class BridgeClient {
       devices,
       getAudioConfig: () => this.voiceControls.getAudioConfig(),
       onCaptureChunk: (buf) => this.#sendAudio(buf),
+      onStreamEnd: () => this.#sendAudioStreamEnd(),
       onLevel: (rms, gated) => {
         this.voiceControls.updateMeter(rms, gated);
         this.orb?.setInputLevel(rms, gated);
@@ -462,14 +468,25 @@ class BridgeClient {
   }
 
   setMode(modo) {
-    if (modo === "silencioso") this.audio.silence();
+    const isMeeting = modo === "reunion";
+    if (this.ui.meetingAudioWrap) {
+      this.ui.meetingAudioWrap.hidden = !isMeeting;
+    }
+    this.voiceControls.setMeetingPreset(isMeeting);
+    if (this.isSilentMode()) this.audio.silence();
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ t: "modo", modo }));
+    }
+    if (this.active && isMeeting) {
+      this.orb?.setState("muted", "Modo Teams · Mantén Espacio para hablar");
     }
   }
 
   isSilentMode() {
-    return this.ui.modeSelect?.value === "silencioso";
+    const modo = this.ui.modeSelect?.value;
+    if (modo === "silencioso") return true;
+    if (modo === "reunion") return !this.ui.meetingAudioCheck?.checked;
+    return false;
   }
 
   applyAudioConfig(cfg) {
@@ -490,6 +507,12 @@ class BridgeClient {
     }
   }
 
+  #sendAudioStreamEnd() {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ t: "audio_stream_end" }));
+    }
+  }
+
   #connect() {
     if (!this.active) return;
     const params = new URLSearchParams(location.search);
@@ -502,7 +525,7 @@ class BridgeClient {
     this.ws = new WebSocket(`${proto}://${location.host}/ws${qs}`);
     this.ws.binaryType = "arraybuffer";
 
-    this.ws.onopen = () => this.ui.setStatus("conectando con Gemini…");
+    this.ws.onopen = () => this.ui.setStatus("conectando…");
     this.ws.onclose = (ev) => this.#onClose(ev);
     this.ws.onmessage = (ev) => this.#onMessage(ev);
   }
@@ -550,7 +573,7 @@ class BridgeClient {
     switch (msg.t) {
       case "listo":
         this.retries = 0;
-        this.ui.setStatus(`escuchando · ${msg.modelo}${msg.reanudada ? " (sesión reanudada)" : ""}`);
+        this.ui.setStatus(msg.reanudada ? "en línea · sesión reanudada" : "en línea");
         this.orb?.setState(this.voiceControls.getAudioConfig().muted ? "muted" : "listening");
         break;
       case "estado":
@@ -644,6 +667,9 @@ ui.modeSelect?.addEventListener("change", () => {
   localStorage.setItem("zelia.mode", ui.modeSelect.value);
   client?.setMode(ui.modeSelect.value);
 });
+ui.meetingAudioCheck?.addEventListener("change", () => {
+  if (client?.isSilentMode()) client.silence();
+});
 
 const savedVoice = localStorage.getItem("zelia.voice");
 if (savedVoice && ui.voiceSelect) ui.voiceSelect.value = savedVoice;
@@ -667,6 +693,10 @@ client = new BridgeClient(ui, {
     if (!memoryPanel.panel.hidden) memoryPanel.refresh();
   },
 });
+
+if (ui.modeSelect?.value === "reunion") {
+  client.setMode("reunion");
+}
 
 const audioDrawer = document.getElementById("audio-drawer");
 const audioSettingsBtn = document.getElementById("btn-audio-settings");

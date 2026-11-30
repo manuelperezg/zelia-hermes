@@ -153,6 +153,9 @@ export class ClientSession {
 
     if (msg.t === "audio" && msg.d) {
       this.#forwardAudioToGemini(Buffer.from(msg.d, "base64"));
+    } else if (msg.t === "audio_stream_end") {
+      this.gemini.sendAudioStreamEnd();
+      this.#log("audioStreamEnd (pausa de micrófono)");
     } else if (msg.t === "texto" && msg.txt) {
       this.transcript.addUser(msg.txt);
       this.gemini.sendText(msg.txt);

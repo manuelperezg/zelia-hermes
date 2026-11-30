@@ -22,10 +22,14 @@
     <div class="top-actions">
       <select id="mode-select" class="pill-select" title="Modo de conversación de Zelia">
         <option value="normal">Normal</option>
+        <option value="reunion">Reunión (Teams)</option>
         <option value="incidente">Incidente</option>
         <option value="arquitectura">Arquitectura</option>
         <option value="silencioso">Silencioso</option>
       </select>
+      <label id="meeting-audio-wrap" class="ghost-btn opt" hidden title="En Reunión (Teams) Zelia responde solo en texto por defecto; activa esto para escucharla por audífonos">
+        <input id="meeting-audio" type="checkbox"> Audífonos
+      </label>
       <button id="btn-audio-settings" type="button" class="ghost-btn" title="Ajustes de audio, micrófono y métricas">Audio</button>
       <button id="btn-export-md" type="button" class="ghost-btn" title="Copiar conversación actual en Markdown">Copiar MD</button>
       <button id="btn-mem" type="button" class="ghost-btn" title="Ver y editar la memoria de Zelia">Memoria</button>

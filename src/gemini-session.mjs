@@ -70,6 +70,16 @@ export class GeminiSession {
     return true;
   }
 
+  sendAudioStreamEnd() {
+    if (!this.ready || !this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    this.socket.send(JSON.stringify({
+      realtimeInput: { audioStreamEnd: true },
+    }));
+    return true;
+  }
+
   sendText(text) {
     const payload = JSON.stringify({ realtimeInput: { text } });
     if (this.ready && this.socket?.readyState === WebSocket.OPEN) {
