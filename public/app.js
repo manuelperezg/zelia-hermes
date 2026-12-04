@@ -74,7 +74,7 @@ class ChatUI {
     }
   }
 
-  updateHermes({ id, estado, txt, ms }) {
+  updateHermes({ id, estado, txt, ms, redactado }) {
     const cardKey = id || `h-${Date.now()}`;
 
     if (estado === "trabajando") {
@@ -130,7 +130,7 @@ class ChatUI {
         existing.el.classList.add("cancelled");
         existing.title.textContent = `✖ Hermes cancelado${dur}`;
       } else {
-        existing.title.textContent = `✔ Hermes${dur}`;
+        existing.title.textContent = `✔ Hermes${dur}${redactado ? " · 🔒 datos protegidos" : ""}`;
       }
       existing.body.textContent = txt || "";
       this.hermesCards.delete(cardKey);

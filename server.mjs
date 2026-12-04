@@ -1,12 +1,12 @@
 // Punto de entrada del puente local: navegador <-> Gemini Live (Zelia) <-> Hermes.
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { MODELO } from "./persona.mjs";
 import { loadConfig } from "./src/config.mjs";
 import { createFileLogger } from "./src/logger.mjs";
 import { createMemoryStore } from "./src/memory-store.mjs";
 import { createMemoryConsolidator } from "./src/memory-consolidator.mjs";
+import { openAppWindow } from "./src/browser-launcher.mjs";
 import { createBridgeServer, createHermesRunner } from "./bridge-core.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -52,12 +52,7 @@ const appUrl = `http://${config.host}:${config.port}`;
 
 function openBrowser() {
   if (config.noAbrirNavegador) return;
-  const [cmd, args] = process.platform === "win32"
-    ? ["cmd", ["/c", "start", "", appUrl]]
-    : process.platform === "darwin"
-      ? ["open", [appUrl]]
-      : ["xdg-open", [appUrl]];
-  spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  openAppWindow(appUrl);
 }
 
 async function shutdown() {

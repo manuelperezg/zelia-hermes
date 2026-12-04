@@ -830,3 +830,40 @@ test("bridge: reenvía {t:'audio_stream_end'} como realtimeInput.audioStreamEnd:
     await gemini.close();
   }
 });
+
+test("bridge: redacta secretos y PII de hermes_ask antes de enviarlos a Gemini en toolResponse", async () => {
+  const gemini = await createMockGemini();
+  const bridge = createBridgeServer({
+    port: 0,
+    geminiUrl: gemini.url,
+    logFn: () => {},
+    hermesAsk: async () => "Ticket de juan@doters.com con llave AIzaSyD1234567890abcdefghijklmnopqrstuv",
+  });
+  const port = await bridge.start();
+  const browser = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: `http://127.0.0.1:${port}` });
+
+  try {
+    await waitForMsg(browser, (m, bin) => !bin && m.t === "listo");
+    const pHermesUi = waitForMsg(browser, (m, bin) => !bin && m.t === "hermes" && m.estado === "listo");
+
+    gemini.connections[0].ws.send(JSON.stringify({
+      toolCall: {
+        functionCalls: [{ id: "sec_1", name: "hermes_ask", args: { peticion: "consulta ticket" } }],
+      },
+    }));
+
+    const uiMsg = await pHermesUi;
+    assert.equal(uiMsg.redactado, true);
+
+    await new Promise((r) => setTimeout(r, 40));
+    const toolResp = gemini.received.find((m) => m.toolResponse);
+    const sentToGemini = toolResp.toolResponse.functionResponses[0].response.result;
+    assert.doesNotMatch(sentToGemini, /juan@doters\.com/);
+    assert.doesNotMatch(sentToGemini, /AIzaSyD123/);
+    assert.match(sentToGemini, /\[DATO_SENSIBLE_REDACTADO\]/);
+  } finally {
+    browser.close();
+    await bridge.stop();
+    await gemini.close();
+  }
+});

@@ -123,6 +123,15 @@ cp .env.example .env
 npm start
 ```
 
+### Arranque en 1 clic (Portable en Windows)
+* **Doble clic en `Zelia.vbs`:** Arranca el puente en segundo plano sin ventana de consola (si falta `node_modules`, lo instala automáticamente) y abre Zelia en una ventana limpia estilo app de escritorio (`--app=`). Si ya estaba corriendo, simplemente abre la ventana sin duplicar procesos.
+* **Anclar a la barra de tareas (1 clic):** Ejecuta una vez:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File crear-acceso-directo.ps1
+  ```
+  Luego haz clic derecho en el acceso directo **Zelia** del Escritorio → **Anclar a la barra de tareas**.
+* Si prefieres abrir en una pestaña normal del navegador en vez de ventana de app, define `ZELIA_MODO_VENTANA=0` en `.env`.
+
 ### Variables de entorno (`.env`)
 
 | Variable | Por defecto | Descripción |

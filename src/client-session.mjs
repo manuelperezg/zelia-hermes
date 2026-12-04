@@ -4,6 +4,7 @@ import { WS_CLOSE_QUOTA_EXCEEDED } from "./gemini-errors.mjs";
 import { GeminiSession } from "./gemini-session.mjs";
 import { SessionTranscript } from "./session-transcript.mjs";
 import { executeMemoryTool } from "./memory-tool.mjs";
+import { redactarSensibles } from "./memory-sanitizer.mjs";
 import { normalizeMode, getModeInstruction } from "./conversation-modes.mjs";
 import { esAccionSensible } from "./action-guard.mjs";
 
@@ -293,15 +294,19 @@ export class ClientSession {
 
       const durMs = Date.now() - t0;
       const aborted = ac.signal.aborted;
+      const { texto: safeForGemini, redactado } = redactarSensibles(result);
       this.metrics?.recordHermes({ durMs, cancelled: aborted });
       this.transcript.addHermesCall({ peticion, durMs, ok: !aborted, cancelado: aborted });
-      this.#log(`hermes_ask ${aborted ? "cancelado" : "ok"} en ${durMs}ms`);
+      this.#log(`hermes_ask ${aborted ? "cancelado" : "ok"} en ${durMs}ms${redactado ? " (datos sensibles redactados)" : ""}`);
       if (aborted) {
         this.#sendJson({ t: "hermes", id: fc.id, estado: "cancelado", txt: result, ms: durMs });
       } else {
-        this.#sendJson({ t: "hermes", id: fc.id, estado: "listo", txt: result, ms: durMs });
+        this.#sendJson({ t: "hermes", id: fc.id, estado: "listo", txt: result, ms: durMs, redactado });
       }
-      return { id: fc.id, name: fc.name, response: { result } };
+      const responseForGemini = redactado
+        ? `${safeForGemini}\n[Nota: algunos datos sensibles fueron redactados; indícale a Pepe que los consulte en pantalla.]`
+        : safeForGemini;
+      return { id: fc.id, name: fc.name, response: { result: responseForGemini } };
     }));
 
     this.gemini.sendToolResponses(responses);

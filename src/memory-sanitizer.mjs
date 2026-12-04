@@ -32,6 +32,26 @@ export function esPatronInyeccion(texto) {
   return INJECTION_PATTERNS.some((re) => re.test(str));
 }
 
+/** Reemplaza secretos, tokens y PII en un texto antes de enviarlo a servicios externos. */
+export function redactarSensibles(texto) {
+  if (typeof texto !== "string" || !texto) {
+    return { texto: String(texto || ""), redactado: false };
+  }
+  let out = texto;
+  let redactado = false;
+
+  for (const re of SECRET_OR_PII_PATTERNS) {
+    const flags = re.flags.includes("g") ? re.flags : `${re.flags}g`;
+    const globalRe = new RegExp(re.source, flags);
+    const next = out.replace(globalRe, "[DATO_SENSIBLE_REDACTADO]");
+    if (next !== out) {
+      redactado = true;
+      out = next;
+    }
+  }
+  return { texto: out, redactado };
+}
+
 /** Limpia y valida un texto candidato a memoria; devuelve null si es inseguro o vacío. */
 export function sanitizarTextoMemoria(texto, maxLen = 220) {
   if (typeof texto !== "string") return null;

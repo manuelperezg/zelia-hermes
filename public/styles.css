@@ -17,6 +17,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   font: 15px/1.45 "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   margin: 0;
